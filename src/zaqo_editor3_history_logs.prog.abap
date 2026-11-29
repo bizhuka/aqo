@@ -8,22 +8,57 @@ CLASS lcl_history_logs DEFINITION INHERITING FROM lcl_tab FINAL FRIENDS zcl_eui_
        IMPORTING
          ir_fld_value TYPE REF TO lcl_editor=>ts_fld_value.
 
+    DATA:
+      " Current value was replaced by an old version
+      mv_restored TYPE abap_bool READ-ONLY.
+
   PROTECTED SECTION.
     DATA:
-      mr_fld_copy TYPE REF TO lcl_editor=>ts_fld_value.
+      mr_fld_copy  TYPE REF TO lcl_editor=>ts_fld_value,
+      " Original field (for restoring)
+      mr_fld_value TYPE REF TO lcl_editor=>ts_fld_value.
 
     METHODS:
       _fill_table       REDEFINITION,
       _get_layout       REDEFINITION,
       _get_status       REDEFINITION,
       _get_catalog      REDEFINITION,
-      _on_hotspot_click REDEFINITION.
+      _get_toolbar      REDEFINITION,
+      _on_hotspot_click REDEFINITION,
+      _on_user_command  REDEFINITION.
+
+  PRIVATE SECTION.
+    CONSTANTS:
+      BEGIN OF mc_button,
+        compare TYPE syucomm VALUE '_COMPARE',
+        restore TYPE syucomm VALUE '_RESTORE',
+      END OF mc_button.
+
+    METHODS:
+      _get_selected_rows
+        IMPORTING
+                  io_grid         TYPE REF TO cl_gui_alv_grid
+        RETURNING VALUE(rt_index) TYPE int4_table,
+
+      _get_version_title
+        IMPORTING
+                  is_row          TYPE any
+        RETURNING VALUE(rv_title) TYPE string,
+
+      _compare
+        IMPORTING
+          it_index TYPE int4_table,
+
+      _restore
+        IMPORTING
+          it_index TYPE int4_table.
 ENDCLASS.
 
 
 CLASS lcl_history_logs IMPLEMENTATION.
   METHOD constructor.
     super->constructor( ).
+    mr_fld_value = ir_fld_value.
 
     CREATE DATA mr_fld_copy.
     mr_fld_copy->* = ir_fld_value->*.
@@ -113,6 +148,7 @@ CLASS lcl_history_logs IMPLEMENTATION.
 
   METHOD _get_layout.
     rs_layout = super->_get_layout( ).
+    rs_layout-sel_mode = 'A'.
     CONCATENATE 'View logs of'(vlo) mr_fld_copy->name INTO rs_layout-grid_title SEPARATED BY space.
   ENDMETHOD.
 
@@ -163,5 +199,177 @@ CLASS lcl_history_logs IMPLEMENTATION.
           ir_cur_value  = mr_fld_copy->cur_value
           iv_read_only  = abap_true ).
     ENDCASE.
+  ENDMETHOD.
+  METHOD _get_toolbar.
+    FIELD-SYMBOLS <ls_button> LIKE LINE OF rt_toolbar.
+
+    APPEND INITIAL LINE TO rt_toolbar ASSIGNING <ls_button>.
+    <ls_button>-function  = mc_button-compare.
+    <ls_button>-icon      = icon_compare.
+    <ls_button>-text      = 'Compare'(h01).
+    <ls_button>-quickinfo = 'Select 2 versions or 1 version to compare with current value'(h02).
+
+    APPEND INITIAL LINE TO rt_toolbar ASSIGNING <ls_button>.
+    <ls_button>-function  = mc_button-restore.
+    <ls_button>-icon      = icon_system_undo.
+    <ls_button>-text      = <ls_button>-quickinfo = 'Restore version'(h03).
+    IF go_editor->is_editable( mr_fld_value->is_editable ) <> abap_true.
+      <ls_button>-disabled = abap_true.
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD _on_user_command.
+    DATA lt_index TYPE int4_table.
+    lt_index = _get_selected_rows( sender ).
+
+    CASE e_ucomm.
+      WHEN mc_button-compare.
+        _compare( lt_index ).
+
+      WHEN mc_button-restore.
+        _restore( lt_index ).
+    ENDCASE.
+  ENDMETHOD.
+
+  METHOD _get_selected_rows.
+    DATA lt_row   TYPE lvc_t_row.
+    DATA ls_row   TYPE lvc_s_row.
+    DATA lv_index TYPE i.
+
+    io_grid->get_selected_rows( IMPORTING et_index_rows = lt_row ).
+    LOOP AT lt_row INTO ls_row WHERE rowtype IS INITIAL.
+      APPEND ls_row-index TO rt_index.
+    ENDLOOP.
+
+    " Current cell instead of selection
+    IF rt_index IS INITIAL.
+      io_grid->get_current_cell( IMPORTING e_row = lv_index ).
+      IF lv_index > 0.
+        APPEND lv_index TO rt_index.
+      ENDIF.
+    ENDIF.
+
+    SORT rt_index.
+  ENDMETHOD.
+
+  METHOD _get_version_title.
+    FIELD-SYMBOLS: <lv_changed> TYPE any,
+                   <lv_login>   TYPE any.
+    DATA lv_date TYPE char10.
+
+    ASSIGN COMPONENT 'CHANGED' OF STRUCTURE is_row TO <lv_changed>.
+    ASSIGN COMPONENT 'LOGIN'   OF STRUCTURE is_row TO <lv_login>.
+    CHECK <lv_changed> IS ASSIGNED AND <lv_login> IS ASSIGNED.
+
+    WRITE <lv_changed> TO lv_date.
+    CONCATENATE lv_date <lv_login> INTO rv_title SEPARATED BY space.
+  ENDMETHOD.
+
+  METHOD _compare.
+    DATA lv_index     TYPE i.
+    DATA lr_old       TYPE REF TO data.
+    DATA lr_new       TYPE REF TO data.
+    DATA lv_old_title TYPE string.
+    DATA lv_new_title TYPE string.
+    DATA lv_title     TYPE string.
+    FIELD-SYMBOLS: <lt_hist_table> TYPE STANDARD TABLE,
+                   <ls_hist_row>   TYPE any,
+                   <lv_value>      TYPE any.
+
+    ASSIGN mr_table->* TO <lt_hist_table>.
+    CHECK sy-subrc = 0.
+
+    DATA lv_count TYPE i.
+    lv_count = lines( it_index ).
+    CASE lv_count.
+        " Selected version <-> current value
+      WHEN 1.
+        READ TABLE it_index INTO lv_index INDEX 1.
+        READ TABLE <lt_hist_table> ASSIGNING <ls_hist_row> INDEX lv_index.
+        CHECK sy-subrc = 0.
+
+        ASSIGN COMPONENT '_VALUE' OF STRUCTURE <ls_hist_row> TO <lv_value>.
+        GET REFERENCE OF <lv_value> INTO lr_old.
+        lv_old_title = _get_version_title( <ls_hist_row> ).
+
+        lr_new       = mr_fld_value->cur_value.
+        lv_new_title = 'Current value'(h05).
+
+        " 2 versions. Newest on the top -> the second one is older
+      WHEN 2.
+        READ TABLE it_index INTO lv_index INDEX 2.
+        READ TABLE <lt_hist_table> ASSIGNING <ls_hist_row> INDEX lv_index.
+        CHECK sy-subrc = 0.
+        ASSIGN COMPONENT '_VALUE' OF STRUCTURE <ls_hist_row> TO <lv_value>.
+        GET REFERENCE OF <lv_value> INTO lr_old.
+        lv_old_title = _get_version_title( <ls_hist_row> ).
+
+        READ TABLE it_index INTO lv_index INDEX 1.
+        READ TABLE <lt_hist_table> ASSIGNING <ls_hist_row> INDEX lv_index.
+        CHECK sy-subrc = 0.
+        ASSIGN COMPONENT '_VALUE' OF STRUCTURE <ls_hist_row> TO <lv_value>.
+        GET REFERENCE OF <lv_value> INTO lr_new.
+        lv_new_title = _get_version_title( <ls_hist_row> ).
+
+      WHEN OTHERS.
+        MESSAGE 'Select 1 or 2 rows'(h04) TYPE 'S' DISPLAY LIKE 'E'.
+        RETURN.
+    ENDCASE.
+
+    CONCATENATE 'Compare'(h01) mr_fld_value->label INTO lv_title SEPARATED BY space.
+    lcl_diff=>show( ir_old       = lr_old
+                    ir_new       = lr_new
+                    iv_title     = lv_title
+                    iv_old_title = lv_old_title
+                    iv_new_title = lv_new_title ).
+  ENDMETHOD.
+
+  METHOD _restore.
+    DATA lv_index TYPE i.
+    DATA lv_text  TYPE string.
+    FIELD-SYMBOLS: <lt_hist_table> TYPE STANDARD TABLE,
+                   <ls_hist_row>   TYPE any,
+                   <lv_old_value>  TYPE any,
+                   <lv_cur_value>  TYPE any.
+
+    IF go_editor->is_editable( mr_fld_value->is_editable ) <> abap_true.
+      MESSAGE 'The field is not editable'(h08) TYPE 'S' DISPLAY LIKE 'E'.
+      RETURN.
+    ENDIF.
+
+    IF lines( it_index ) <> 1.
+      MESSAGE 'Select exactly 1 row'(h06) TYPE 'S' DISPLAY LIKE 'E'.
+      RETURN.
+    ENDIF.
+
+    ASSIGN mr_table->* TO <lt_hist_table>.
+    CHECK sy-subrc = 0.
+
+    READ TABLE it_index INTO lv_index INDEX 1.
+    READ TABLE <lt_hist_table> ASSIGNING <ls_hist_row> INDEX lv_index.
+    CHECK sy-subrc = 0.
+
+    ASSIGN COMPONENT '_VALUE' OF STRUCTURE <ls_hist_row> TO <lv_old_value>.
+    CHECK sy-subrc = 0.
+
+    ASSIGN mr_fld_value->cur_value->* TO <lv_cur_value>.
+    CHECK sy-subrc = 0.
+
+    IF <lv_cur_value> = <lv_old_value>.
+      MESSAGE 'No differences'(d02) TYPE 'S'.
+      RETURN.
+    ENDIF.
+
+    lv_text = _get_version_title( <ls_hist_row> ).
+    CONCATENATE 'Replace current value with version'(h07) lv_text '?' INTO lv_text SEPARATED BY space.
+    CHECK zcl_eui_screen=>confirm(
+            iv_title    = 'Restore version'(h03)
+            iv_question = lv_text
+            iv_icon_1   = 'ICON_SYSTEM_UNDO' ) = abap_true.
+
+    <lv_cur_value> = <lv_old_value>.
+    mv_restored    = abap_true.
+
+    MESSAGE 'Value restored. Save the option to apply it'(h09) TYPE 'S'.
   ENDMETHOD.
 ENDCLASS.

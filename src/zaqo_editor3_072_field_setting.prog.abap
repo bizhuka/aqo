@@ -196,6 +196,10 @@ CLASS lcl_field_setting IMPLEMENTATION.
             ir_fld_value = lr_fld_value.
         lo_history_logs->show( ).
 
+        " Old version was restored
+        CHECK lo_history_logs->mv_restored = abap_true.
+        go_editor->sync_screen_ui( iv_message = 'Value restored. Save the option to apply it'(h09) ).
+
     ENDCASE.
   ENDMETHOD.
 

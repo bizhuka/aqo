@@ -23,6 +23,7 @@ CLASS lcl_transport DEFINITION INHERITING FROM lcl_tab FINAL FRIENDS zcl_eui_eve
         export TYPE syucomm VALUE '_EXPORT',
         import TYPE syucomm VALUE '_IMPORT',
         delete TYPE syucomm VALUE '_DELETE',
+        compare TYPE syucomm VALUE '_SYS_COMPARE',
       END OF mc_button.
 
     TYPES:
@@ -156,6 +157,15 @@ CLASS lcl_transport IMPLEMENTATION.
     <ls_button>-butn_type    = cntb_btype_sep.
 
     APPEND INITIAL LINE TO rt_toolbar ASSIGNING <ls_button>.
+    <ls_button>-text         = 'Compare with system'(c01).
+    <ls_button>-quickinfo    = 'Compare with the same option in another system via RFC'(c24).
+    <ls_button>-icon         = icon_compare.
+    <ls_button>-function     = mc_button-compare.
+
+    APPEND INITIAL LINE TO rt_toolbar ASSIGNING <ls_button>.
+    <ls_button>-butn_type    = cntb_btype_sep.
+
+    APPEND INITIAL LINE TO rt_toolbar ASSIGNING <ls_button>.
     <ls_button>-text         = 'Delete option'(dlo).
     <ls_button>-icon         = icon_delete.
     <ls_button>-function     = mc_button-delete.
@@ -176,6 +186,10 @@ CLASS lcl_transport IMPLEMENTATION.
 
       WHEN mc_button-delete.
         go_editor->do_delete( ms_db_key ).
+
+      WHEN mc_button-compare.
+        CHECK lcl_sys_compare=>start( ms_db_key ) = abap_true.
+        go_editor->sync_screen_ui( iv_message = 'Remote values copied. Save the option to apply them'(c25) ).
     ENDCASE.
   ENDMETHOD.
 ENDCLASS.

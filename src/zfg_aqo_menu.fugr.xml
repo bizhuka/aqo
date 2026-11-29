@@ -104,6 +104,89 @@
       </RSFDO>
      </DOCUMENTATION>
     </item>
+    <item>
+     <FUNCNAME>ZFM_AQO_READ_OPTION</FUNCNAME>
+     <REMOTE_CALL>R</REMOTE_CALL>
+     <SHORT_TEXT>Read option via RFC (compare with other system)</SHORT_TEXT>
+     <IMPORT>
+      <RSIMP>
+       <PARAMETER>IV_PACKAGE_ID</PARAMETER>
+       <TYP>DEVCLASS</TYP>
+      </RSIMP>
+      <RSIMP>
+       <PARAMETER>IV_OPTION_ID</PARAMETER>
+       <TYP>ZDAQO_OPTION_ID</TYP>
+      </RSIMP>
+     </IMPORT>
+     <EXPORT>
+      <RSEXP>
+       <PARAMETER>EV_FIELDS</PARAMETER>
+       <TYP>XSTRING</TYP>
+      </RSEXP>
+      <RSEXP>
+       <PARAMETER>EV_DESCRIPTION</PARAMETER>
+       <TYP>ZDAQO_SHORT_TEXT</TYP>
+      </RSEXP>
+      <RSEXP>
+       <PARAMETER>EV_SYSID</PARAMETER>
+       <TYP>SYSYSID</TYP>
+      </RSEXP>
+      <RSEXP>
+       <PARAMETER>EV_MANDT</PARAMETER>
+       <TYP>SYMANDT</TYP>
+      </RSEXP>
+     </EXPORT>
+     <EXCEPTION>
+      <RSEXC>
+       <EXCEPTION>NOT_FOUND</EXCEPTION>
+      </RSEXC>
+      <RSEXC>
+       <EXCEPTION>NO_AUTHORITY</EXCEPTION>
+      </RSEXC>
+     </EXCEPTION>
+     <DOCUMENTATION>
+      <RSFDO>
+       <PARAMETER>IV_PACKAGE_ID</PARAMETER>
+       <KIND>P</KIND>
+       <STEXT>Package</STEXT>
+      </RSFDO>
+      <RSFDO>
+       <PARAMETER>IV_OPTION_ID</PARAMETER>
+       <KIND>P</KIND>
+       <STEXT>Option ID</STEXT>
+      </RSFDO>
+      <RSFDO>
+       <PARAMETER>EV_FIELDS</PARAMETER>
+       <KIND>P</KIND>
+       <STEXT>Option values (XML)</STEXT>
+      </RSFDO>
+      <RSFDO>
+       <PARAMETER>EV_DESCRIPTION</PARAMETER>
+       <KIND>P</KIND>
+       <STEXT>Description</STEXT>
+      </RSFDO>
+      <RSFDO>
+       <PARAMETER>EV_SYSID</PARAMETER>
+       <KIND>P</KIND>
+       <STEXT>Name of SAP System</STEXT>
+      </RSFDO>
+      <RSFDO>
+       <PARAMETER>EV_MANDT</PARAMETER>
+       <KIND>P</KIND>
+       <STEXT>Client</STEXT>
+      </RSFDO>
+      <RSFDO>
+       <PARAMETER>NOT_FOUND</PARAMETER>
+       <KIND>X</KIND>
+       <STEXT>Option not found</STEXT>
+      </RSFDO>
+      <RSFDO>
+       <PARAMETER>NO_AUTHORITY</PARAMETER>
+       <KIND>X</KIND>
+       <STEXT>No authorization</STEXT>
+      </RSFDO>
+     </DOCUMENTATION>
+    </item>
    </FUNCTIONS>
   </asx:values>
  </asx:abap>

@@ -61,3 +61,8 @@ The maintainable data usually stored in a program structure (or in class attribu
 * any tables (structure based tables)
 
 The first 2 are completely similar to STVARV, in strings for example you can store message templates, and tables are suitable when you need to write a large CASE that depends on a condition that can change, but creating a database table is burdensome.
+
+---
+#### Compare & rollback
+* **Field settings -> View logs**: select 2 versions and press *Compare* (side by side diff), or 1 version to compare it with the current value. *Restore version* puts the selected old value back to the editor (save the option to apply it)
+* **Transport -> Compare with system**: enter RFC destination (SM59) of another system (DEV / QAS / PRD) to compare the same option field by field. *Take remote value* copies remote values of selected fields to the current option. The remote system needs remote-enabled FM `ZFM_AQO_READ_OPTION` (function group `ZFG_AQO_MENU`) and the user needs display authorization for table `ZTAQO_OPTION` (`S_TABU_DIS` / `S_TABU_NAM`) there. Use destination `NONE` to test it in one system
