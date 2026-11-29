@@ -1,0 +1,200 @@
+# CLAUDE.md — AQO (ABAP Quick Options)
+
+Context file for continuing work on this repository. Read it fully before changing code.
+
+## 1. What the project is
+
+AQO is an ABAP library + SAP GUI editor for "application options": instead of Z-tables,
+SM30 views or STVARV, a developer declares a structure (or class attributes) in code and calls
+
+```abap
+zcl_aqo_option=>create( iv_package_id = '$TMP'
+                        iv_option_id  = 'Main options'
+                        ir_data       = REF #( ms_opt ) ).   " or io_data = me
+```
+
+The values (parameters, ranges, memo strings, nested tables) are stored in DB and maintained
+by users in transaction `ZAQO_EDITOR_OLD` (viewer: `ZAQO_VIEWER_OLD`, also `ZAQO`).
+Docs: https://bizhuka.github.io/aqo . Repo is serialized with **abapGit** (`/src/`, prefix folder logic).
+
+**Hard dependency:** the `eui` library (`ZCL_EUI_*`, `ZCX_EUI_EXCEPTION`, `ZIF_EUI_MANAGER`,
+`ZFM_EUI_NEXT_SCREEN`) — NOT in this repo (github.com/bizhuka/eui). Screens, ALV popups,
+JSON conversion, type creation, file up/download, logger all come from it.
+
+## 2. Storage model (important for any feature)
+
+* Table `ZTAQO_OPTION` (client independent): key `PACKAGE_ID` + `OPTION_ID`, header fields
+  (created, description, `PREV_VALUE_CNT`, `MENU_MODE`, include `ABAP_CALLSTACK_LINE` = last caller)
+  and `FIELDS` (RAWSTRING) = `CALL TRANSFORMATION id SOURCE field_opt = mt_field_value`.
+* `mt_field_value` = `ZCL_AQO_HELPER=>TT_FIELD_VALUE` (hashed by `NAME`), each line:
+  * `field_desc` (`ZCL_EUI_TYPE=>TS_FIELD_DESC`: name, label, ui_type, rollname, sys_type, length,
+    decimals, table_kind, key, sub_fdesc, f4_table ...)
+  * `is_editable` (editable in PROD)
+  * `value` = `TT_HISTORY_VALUE` sorted by `CHANGED` (date!) → `{changed, login, h_value(JSON)}`.
+    **Last line = current value.** One entry per day (same-day change overwrites),
+    max `PREV_VALUE_CNT` entries (`ZCL_AQO_OPTION->ADD_HISTORY_VALUE`).
+* JSON ↔ data: `zcl_eui_conv=>to_json( )` / `from_json( iv_mode = mc_json_mode-safe )`.
+  Type of a value is rebuilt from `field_desc` via `zcl_eui_type=>create_type_descr( is_field_desc = )`.
+* `ZTAQO_PREFS` – per user preferences (XML). Lock object `EZTAQO_OPTION`.
+
+## 3. Main objects
+
+| Object | Purpose |
+|---|---|
+| `ZCL_AQO_OPTION` | runtime API: `CREATE`, `FIND_BADI`, `GET_FIELD_VALUE`; protected `SAVE/DELETE/LOCK/TRANSPORT/UPDATE/ADD_HISTORY_VALUE` (editor inherits to reach them) |
+| `ZCL_AQO_HELPER` | types (`TS_DB_KEY`, `TS_FIELD_VALUE`, `TS_HISTORY_VALUE`...), transport helpers, where-used (`GET_USAGE`), `IS_DEV_MANDT`, `IS_IN_EDITOR`, GOS menu |
+| `ZIF_AQO_EXT` | extension hook `BEFORE_OPTION_SAVE` |
+| `ZFG_AQO_MENU` | function group: search help exits `ZFM_AQO_OPTION_EXIT` (option F4 incl. value scan), `ZFM_AQO_BADI_CLASS_IMPL`, **new RFC FM `ZFM_AQO_READ_OPTION`** |
+| `ZAQO_EDITOR3` | the editor report (screen 0070 + tab subscreens 0071–0076) |
+| `ZAQO_CALL` | starts editor for package/option/mode |
+| `src/demo/*` | `ZAQO_TESTER`, `ZCL_AQO_TESTER`, BAdI demo |
+
+### Editor `ZAQO_EDITOR3` includes (ORDER MATTERS — definitions must precede usage)
+
+```
+cld               global types/consts, mc_pai_cmd, mc_event, lcl_editor DEFINITION, macro add_fcat_field
+pref              lcl_user_prefs
+tree              lcl_tree (left navigation)
+076_general_info
+tab               lcl_tab  – ABSTRACT base for every ALV (tab or popup)
+table_alv         lcl_table_alv (edit table values)
+table_comp_alv    lcl_table_comp_alv (field catalog of table)
+diff              NEW lcl_diff + lcl_diff_viewer
+history_logs      lcl_history_logs (CHANGED in this branch)
+071_online_help
+072_field_setting lcl_field_setting (tab "Field settings")
+sys_compare       NEW lcl_sys_compare
+073_transport     lcl_transport (tab "Transport", export/import/delete + NEW compare button)
+074_usage_in_code
+075_attachments   OAOR attachments
+evt               INITIALIZATION / modules / FORM start_editor
+editor            lcl_editor IMPLEMENTATION
+```
+
+`go_editor` (lcl_editor) holds `mo_option`, `mt_fld_value` (= field values + `cur_value TYPE REF TO data`
+pointing to the live value; in PROD/non-dev it points into the dynamic screen context `mo_screen`),
+`mv_read_only`, `mv_is_dev`. Key methods: `do_open`, `do_save`, `is_editable( iv_editable )`,
+`sync_screen_ui( iv_message )` (call after changing values from the main screen so Save becomes enabled —
+it uses `cl_gui_cfw=>set_new_ok_code`, so do NOT call it from inside a popup; set a flag and call it after the popup closes).
+
+### lcl_tab pattern (how to add a new ALV)
+* `INHERITING FROM lcl_tab FINAL FRIENDS zcl_eui_event_caller` (friends needed: handlers are protected).
+* Redefine `_fill_table` (must set `mr_table`), `_get_layout`, `_get_catalog` (use macro
+  `add_fcat_field 'FIELD' 'Text'` + declare `DATA lr_catalog TYPE REF TO lvc_s_fcat`), `_get_toolbar`,
+  `_get_filter`, `_get_status`, `_on_hotspot_click( e_row_id e_column_id )`, `_on_user_command( sender e_ucomm )`.
+* `show( )` = popup ALV; `pbo( )` = ALV in a tab container `CUST_07x`.
+* Base `_on_toolbar` clears the standard ALV toolbar → only your `_get_toolbar` buttons appear.
+* Row color: `rs_layout-info_fname = 'ROW_COLOR'` (char4 `Cxyz`).
+
+## 4. Conventions (follow them)
+
+* **ABAP 7.02 compatible syntax**: no inline declarations, no `NEW`/`VALUE`/`COND`/string templates,
+  no expressions in `DO n TIMES`, `INDEX`, `CASE`, `CONCATENATE` operands → precompute into variables.
+  `lines( )` in IF/CHECK is fine. Classic `CREATE OBJECT`, `FIELD-SYMBOLS`, `REFERENCE INTO`.
+* Naming: `lv_/ls_/lt_/lr_/lo_`, `mv_/mt_/mo_` attributes, `iv_/is_/it_/ir_/io_`, `rv_/rt_`, `cv_`,
+  constants `mc_`, local classes `lcl_`. Private helper methods start with `_`.
+* ASCII only in `.abap` files (no `№` etc.). abapGit XML files keep UTF-8 BOM.
+* **Text symbols**: write `'English text'(abc)`; the textpool lives in `src/zaqo_editor3.prog.xml`
+  (`<TPOOL>` English + `<I18N_TPOOL>` language `R` Russian) — add BOTH, items sorted by KEY,
+  `LENGTH` ≥ longest translation. Check that a key is unused first:
+  `grep -o "<KEY>[^<]*" src/zaqo_editor3.prog.xml`. Key ranges used by this branch: `C01–C25`, `D01–D05`, `H01–H09`.
+* New include = `zaqo_editor3_<name>.prog.abap` + `.prog.xml` (`SUBC I`, copy an existing include xml) + `INCLUDE` line in `zaqo_editor3.prog.abap`.
+* New FM in `ZFG_AQO_MENU`: `zfg_aqo_menu.fugr.<fm>.abap` + `<item>` in `zfg_aqo_menu.fugr.xml`
+  (`<REMOTE_CALL>R</REMOTE_CALL>` for RFC, parameters by value = no `<REFERENCE>`).
+* Messages: class `ZAQO_MESSAGE` or literal text symbols with `MESSAGE ... TYPE 'S' DISPLAY LIKE 'E'`.
+* Commit messages: imperative summary + bullet list; no model names.
+
+## 5. Features implemented in branch `claude/blissful-euler-i8a9gr` (commit 45ac5b5)
+
+Status: **written, NOT yet activated/tested in SAP** (user will test). abaplint (v702) showed no parser
+errors; remaining warnings are only unresolved `zcl_eui_*`, ICON and CNTB type-pool names.
+
+### 5.1 Generic diff — `zaqo_editor3_diff.prog.abap`
+* `lcl_diff=>to_lines( ir_value )` → `stringtab`: table/range → header line (component names joined
+  `' | '`, includes flattened via `get_components( )`/`as_include`) + one line per row;
+  string → split by newline; structure → one line; elementary → `WRITE ... LEFT-JUSTIFIED`
+  (user format); nested tables/structures inside rows → JSON.
+* `lcl_diff=>compare( it_old it_new )` → `tt_line` (icon, status `= + - ~`, old_line, old_value,
+  new_line, new_value, row_color). Algorithm: trim common prefix/suffix, LCS DP matrix on the
+  middle (`int4_table`, limit `mc_max_matrix = 1 000 000` cells, else "all deleted + all inserted"),
+  then consecutive delete/insert runs are paired into "changed" rows (side by side).
+* `lcl_diff=>show( ir_old ir_new iv_title iv_old_title iv_new_title )` → popup `lcl_diff_viewer`
+  (colors: change C300, insert C500, delete C600; title = "n changed, n inserted, n deleted";
+  toolbar check-button "Only differences" = ALV filter `STATUS <> '='`).
+* `lcl_diff=>json_to_data( iv_json is_field_desc )` → `REF TO data` (safe mode).
+
+### 5.2 History compare & rollback — `zaqo_editor3_history_logs.prog.abap`
+* Opened from tab Field settings → column "View logs" (only when field has >1 history entries).
+* Rows are newest first; `sel_mode = 'A'`. Selection = selected rows, else current cell.
+* Button **Compare** (`_COMPARE`): 2 rows → older (higher index) left vs newer right;
+  1 row → that version vs current editor value (`mr_fld_value->cur_value`).
+* Button **Restore version** (`_RESTORE`): exactly 1 row, field must be editable
+  (`go_editor->is_editable( is_editable )`), confirm popup, then `<cur_value> = <_VALUE>`, sets
+  public `mv_restored`. `lcl_field_setting->_on_hotspot_click` calls `sync_screen_ui` after the popup
+  closes when `mv_restored = abap_true`. Nothing is written to DB until the user presses Save
+  (save adds a new history entry).
+* `mr_fld_copy` (copy with `is_editable = abap_undefined`) is still used for read-only display;
+  `mr_fld_value` is the original field used for restore.
+
+### 5.3 Compare with other system — `zaqo_editor3_sys_compare.prog.abap` + RFC FM
+* Tab Transport → button **Compare with system** (`_SYS_COMPARE`) → `lcl_sys_compare=>start( ms_db_key )`.
+* Popup asks RFC destination (`RFCDES-RFCDEST`, remembered in class-data for the session).
+* Calls `ZFM_AQO_READ_OPTION DESTINATION lv_dest` (IV_PACKAGE_ID, IV_OPTION_ID → EV_FIELDS xstring,
+  EV_DESCRIPTION, EV_SYSID, EV_MANDT; exceptions NOT_FOUND, NO_AUTHORITY + system/communication failure).
+  Why custom FM: `RFC_READ_TABLE` / `RFC_GET_TABLE_ENTRIES` cannot return RAWSTRING `FIELDS`.
+  FM checks `VIEW_AUTHORITY_CHECK` action 'S' on `ZTAQO_OPTION` (S_TABU_DIS/S_TABU_NAM) — may be
+  too strict for PRD users; user may decide to remove it.
+* Remote XML → `tt_field_value`; per field the last history JSON is converted into the LOCAL
+  declaration (local `field_desc` has priority) and compared with the editor's current value
+  (`cur_value`, includes unsaved changes) using ABAP data comparison.
+* Status (also sort order): `1` values differ (red), `2` error (red), `3` equal values but declaration
+  differs (yellow; compares ui_type/sys_type/length/decimals/sub_fdesc), `4` only in current system,
+  `5` only in remote system (grey), `9` equal (green). Default filter hides equal rows
+  ("Only differences" toggle); title shows "No differences" when all equal.
+* Columns: name, label, kind, result, compare icon (hotspot → `lcl_diff=>show`, remote left / current right),
+  changed/user current, changed/user remote.
+* Button **Take remote value**: for selected rows with status "differ", existing on both sides and
+  editable → `<local> = <remote>`; sets `mv_copied`; transport tab then calls `sync_screen_ui`
+  (user must Save). Disabled when editor is read-only.
+* Test locally with destination `NONE` (all fields must be "Equal"; change something unsaved → "Values differ").
+
+### 5.4 Other changes
+* `zaqo_editor3.prog.abap` – 2 new INCLUDEs; `zaqo_editor3.prog.xml` – 39 new text symbols (EN+RU).
+* `README.md` – section "Compare & rollback".
+
+### 5.5 Things to verify on first activation (risk list)
+1. Icons `ICON_COMPARE`, `ICON_SYSTEM_UNDO` exist on the release (else replace).
+2. `cntb_btype_check` + `checked` toggle button renders; `set_toolbar_interactive( )` refreshes it.
+3. `zcl_eui_screen=>edit_in_popup` works with `RFCDES-RFCDEST` (F4 for destination).
+4. `zcl_eui_alv` accepts `info_fname` row colors and `STRING` columns (OLD_VALUE/NEW_VALUE, outputlen 60).
+5. Restore in DEV (no `mo_screen`) and in PROD (cur_value points to screen context) – Save button must become active.
+6. Assigning history `_VALUE` (dynamic structure component) to `cur_value` for table/range fields (types are built from the same field_desc → should be compatible).
+7. RFC FM activation as remote-enabled; behaviour when the target system has no AQO (system_failure message is shown).
+
+## 6. Search across options (already exists — checked, not changed)
+Search help `ZHAQO_OPTION` with exit `ZFM_AQO_OPTION_EXIT`: field `SCAN_ALL_VALUE` does
+`xstring_to_string( fields ) NS value` → plain substring, case-insensitive, **no wildcards**
+(`4711*` searches a literal `*`). Field names are inside the XML, so a field name search works as a
+rough where-used. Possible improvement offered to the user (not done): support `*`/`+` patterns via `CP`.
+
+## 7. Backlog (ideas from the planning session, not started; user chose only 5.2/5.3 so far)
+* Quality: ABAP Unit tests for `ZCL_AQO_OPTION`/`ZCL_AQO_HELPER`, `abaplint.json` + GitHub Actions
+  (note: `abaplint.json` is already in `.abapgit.xml` IGNORE list), eui dependency check.
+* Runtime: lightweight read-only `read( )`, per-session cache, typed getters (`get_range`, `check_in_range`),
+  more `ZIF_AQO_EXT` hooks (after save, validate field, on read), validity periods.
+* Editor: copy/rename option, bulk export/import of a package, Excel up/download of table fields,
+  field validation rules (mandatory/regex/min/max), change reason/ticket on save, wildcard value search.
+* Governance: auth object `ZAQO`, four-eyes approval in PROD, change notifications, audit report.
+* Modernization: OData/RAP + Fiori, ABAP Cloud study, REST read endpoint.
+
+## 8. Tooling notes
+* No SAP system in the cloud container — code cannot be executed here; user tests in SAP via abapGit pull.
+* Offline syntax/parser check (expect noise for missing eui lib, type pools and macros in includes):
+  ```bash
+  npm i @abaplint/cli          # in a scratch dir
+  # abaplint.json: {"global":{"files":"/src/**/*.*"},"syntax":{"version":"v702","errorNamespace":"^(Z|Y|LCL_)"},
+  #                 "rules":{"parser_error":true,"check_syntax":true}}
+  npx abaplint abaplint.json | grep parser_error | grep -v add_fcat_field
+  ```
+  Don't commit the temporary `abaplint.json` unless asked.
+* Development branch: `claude/blissful-euler-i8a9gr` (based on master 7b66b35).
