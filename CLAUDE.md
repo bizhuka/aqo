@@ -97,7 +97,7 @@ it uses `cl_gui_cfw=>set_new_ok_code`, so do NOT call it from inside a popup; se
 * **Text symbols**: write `'English text'(abc)`; the textpool lives in `src/zaqo_editor3.prog.xml`
   (`<TPOOL>` English + `<I18N_TPOOL>` language `R` Russian) — add BOTH, items sorted by KEY,
   `LENGTH` ≥ longest translation. Check that a key is unused first:
-  `grep -o "<KEY>[^<]*" src/zaqo_editor3.prog.xml`. Key ranges used by this branch: `C01–C25`, `D01–D05`, `H01–H09`.
+  `grep -o "<KEY>[^<]*" src/zaqo_editor3.prog.xml`. Key ranges used by this branch: `C01–C25`, `D01–D06`, `H01–H09`.
 * New include = `zaqo_editor3_<name>.prog.abap` + `.prog.xml` (`SUBC I`, copy an existing include xml) + `INCLUDE` line in `zaqo_editor3.prog.abap`.
 * New FM in `ZFG_AQO_MENU`: `zfg_aqo_menu.fugr.<fm>.abap` + `<item>` in `zfg_aqo_menu.fugr.xml`
   (`<REMOTE_CALL>R</REMOTE_CALL>` for RFC, parameters by value = no `<REFERENCE>`).
@@ -109,19 +109,33 @@ it uses `cl_gui_cfw=>set_new_ok_code`, so do NOT call it from inside a popup; se
 Status: **written, NOT yet activated/tested in SAP** (user will test). abaplint (v702) showed no parser
 errors; remaining warnings are only unresolved `zcl_eui_*`, ICON and CNTB type-pool names.
 
-### 5.1 Generic diff — `zaqo_editor3_diff.prog.abap`
-* `lcl_diff=>to_lines( ir_value )` → `stringtab`: table/range → header line (component names joined
-  `' | '`, includes flattened via `get_components( )`/`as_include`) + one line per row;
-  string → split by newline; structure → one line; elementary → `WRITE ... LEFT-JUSTIFIED`
-  (user format); nested tables/structures inside rows → JSON.
-* `lcl_diff=>compare( it_old it_new )` → `tt_line` (icon, status `= + - ~`, old_line, old_value,
-  new_line, new_value, row_color). Algorithm: trim common prefix/suffix, LCS DP matrix on the
-  middle (`int4_table`, limit `mc_max_matrix = 1 000 000` cells, else "all deleted + all inserted"),
-  then consecutive delete/insert runs are paired into "changed" rows (side by side).
-* `lcl_diff=>show( ir_old ir_new iv_title iv_old_title iv_new_title )` → popup `lcl_diff_viewer`
-  (colors: change C300, insert C500, delete C600; title = "n changed, n inserted, n deleted";
-  toolbar check-button "Only differences" = ALV filter `STATUS <> '='`).
-* `lcl_diff=>json_to_data( iv_json is_field_desc )` → `REF TO data` (safe mode).
+### 5.1 Generic diff (cell level) — `zaqo_editor3_diff.prog.abap`
+* Public API unchanged for callers: `lcl_diff=>show( ir_old ir_new iv_title iv_old_title iv_new_title )`,
+  `lcl_diff=>json_to_data( iv_json is_field_desc )`, `lcl_diff=>compare( stringtab, stringtab )` (LCS).
+* `lcl_diff=>compare_values( ir_old ir_new )` → `ts_result` {`table` (REF TO dynamic table),
+  `t_column`, `t_cell` (cells to highlight), counters}. Steps:
+  1. `_get_columns` from the NEW value type (both sides have the same type): table of structures →
+     1 column per component (includes flattened via `get_components( )`/`as_include`); elementary
+     line / elementary value / memo string → 1 column `VALUE`. Deep components (table/struct/ref)
+     become STRING columns with JSON. Label = DDIC `scrtext_m` (via `get_ddic_field`) else name.
+  2. `_get_rows`: 1 row per table line (memo string → 1 row per text line); row text = cells joined `' | '`.
+  3. Rows matched by `compare( )` on row texts: trim common prefix/suffix, LCS DP matrix
+     (`int4_table`, limit `mc_max_matrix = 1 000 000`, else all deleted + all inserted), consecutive
+     delete/insert runs paired positionally into "changed" rows.
+  4. `_create_result_table` (RTTC): `_STATUS`(c1, tech) `_OLD_LINE`(i) `<comp>_O`... `_ICON`(ICON_D,
+     separator column with status icon) `_NEW_LINE`(i) `<comp>_N`... (original component types →
+     dates/amounts formatted; names > 28 chars → `C<nnn>_O/_N`).
+  5. Cells to highlight (`t_cell`, sorted row/style/column): changed row → only cells where
+     `<x>_O <> <x>_N`, both sides `alv_style_color_total + font_bold` (yellow); inserted row → all `_N`
+     cells `alv_style_color_positive` (green); deleted row → all `_O` cells `alv_style_color_negative` (red).
+     Constants from `INCLUDE <cl_alv_control>` inside `compare_values`.
+* `lcl_diff_viewer` (popup, lcl_tab): redefines `_create_alv` to `SET HANDLER _on_change_styles FOR mo_alv`.
+  Event `ZCL_EUI_ALV=>CHANGE_STYLES` is raised from the grid's `on_before_send` (style table `mt_data`
+  is ready). Handler creates `ZCL_EUI_ALV_STYLE( io_grid )` and calls `set_style( it_rows = 1 row
+  with style, it_columns = its columns )` once per (row, style). Reference usage: eui demo
+  `ZEUI_TEST_ALV_STYLES`. Grid title = "old title <-> new title: n changed, n inserted, n deleted";
+  column tooltips = old/new title; toolbar check-button "Only differences" = ALV filter `_STATUS <> '='`.
+* History (`5.2`) and system compare (`5.3`) call only `lcl_diff=>show`, so they get the cell diff automatically.
 
 ### 5.2 History compare & rollback — `zaqo_editor3_history_logs.prog.abap`
 * Opened from tab Field settings → column "View logs" (only when field has >1 history entries).
@@ -166,7 +180,9 @@ errors; remaining warnings are only unresolved `zcl_eui_*`, ICON and CNTB type-p
 1. Icons `ICON_COMPARE`, `ICON_SYSTEM_UNDO` exist on the release (else replace).
 2. `cntb_btype_check` + `checked` toggle button renders; `set_toolbar_interactive( )` refreshes it.
 3. `zcl_eui_screen=>edit_in_popup` works with `RFCDES-RFCDEST` (F4 for destination).
-4. `zcl_eui_alv` accepts `info_fname` row colors and `STRING` columns (OLD_VALUE/NEW_VALUE, outputlen 60).
+4. Diff popup: `CHANGE_STYLES` handler fires (needs eui version with `ZCL_EUI_ALV_STYLE` + event `CHANGE_STYLES`,
+   GitHub eui commit 3369a59 / 2026-09-26); highlighted cells correct after "Only differences" filter
+   (row_id in style table = index of outtab?); RTTC accepts component names `_STATUS` etc.
 5. Restore in DEV (no `mo_screen`) and in PROD (cur_value points to screen context) – Save button must become active.
 6. Assigning history `_VALUE` (dynamic structure component) to `cur_value` for table/range fields (types are built from the same field_desc → should be compatible).
 7. RFC FM activation as remote-enabled; behaviour when the target system has no AQO (system_failure message is shown).
@@ -188,6 +204,10 @@ rough where-used. Possible improvement offered to the user (not done): support `
 * Modernization: OData/RAP + Fiori, ABAP Cloud study, REST read endpoint.
 
 ## 8. Tooling notes
+* User's real system: ABAP FS (VS Code) connection `r1s-200`, skill `C:\Users\modek\.agents\skills\abap-fs`
+  on the user's Windows PC. Only reachable from a session running on that PC (Claude Desktop / local
+  Claude Code / `claude remote-control` in that folder) — a cloud session cannot use it.
+* eui source for reference (read only): `git clone --depth 1 https://github.com/bizhuka/eui`.
 * No SAP system in the cloud container — code cannot be executed here; user tests in SAP via abapGit pull.
 * Offline syntax/parser check (expect noise for missing eui lib, type pools and macros in includes):
   ```bash

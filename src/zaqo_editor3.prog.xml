@@ -1221,6 +1221,12 @@
     </item>
     <item>
      <ID>I</ID>
+     <KEY>D06</KEY>
+     <ENTRY>Value</ENTRY>
+     <LENGTH>8</LENGTH>
+    </item>
+    <item>
+     <ID>I</ID>
      <KEY>DEF</KEY>
      <ENTRY>Delete file</ENTRY>
      <LENGTH>13</LENGTH>
@@ -1816,6 +1822,12 @@
        <KEY>D05</KEY>
        <ENTRY>удалено</ENTRY>
        <LENGTH>7</LENGTH>
+      </item>
+      <item>
+       <ID>I</ID>
+       <KEY>D06</KEY>
+       <ENTRY>Значение</ENTRY>
+       <LENGTH>8</LENGTH>
       </item>
       <item>
        <ID>I</ID>
