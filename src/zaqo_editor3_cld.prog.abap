@@ -142,6 +142,15 @@ CLASS lcl_editor DEFINITION FINAL
         RETURNING
           VALUE(rv_editable) TYPE abap_bool,
 
+      " Popup with 1 value by its UI type: range, table, memo text or parameter
+      " Read only if ir_fld_value->is_editable = abap_undefined
+      show_value
+        IMPORTING
+          ir_fld_value      TYPE REF TO ts_fld_value
+          iv_skip_alv_check TYPE abap_bool DEFAULT abap_false
+        RETURNING
+          VALUE(rv_ok)      TYPE abap_bool,
+
       set_icons
         IMPORTING
           is_field_desc TYPE zcl_eui_type=>ts_field_desc

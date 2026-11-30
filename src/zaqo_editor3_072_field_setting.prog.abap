@@ -204,57 +204,8 @@ CLASS lcl_field_setting IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD _edit_1_value.
-    DATA: lv_editable TYPE abap_bool,
-          lv_ok       TYPE abap_bool.
-    lv_editable = go_editor->is_editable( ir_fld_value->is_editable ).
-
-    CASE ir_fld_value->ui_type.
-
-      WHEN zcl_eui_type=>mc_ui_type-range.
-        " Select option
-        DATA lv_read_only TYPE abap_bool.
-        IF lv_editable <> abap_true.
-          lv_read_only = abap_true.
-        ENDIF.
-        lv_ok = zcl_eui_screen=>show_range(
-          is_field_desc = ir_fld_value->field_desc
-          ir_cur_value  = ir_fld_value->cur_value
-          iv_read_only  = lv_read_only ).
-
-      WHEN zcl_eui_type=>mc_ui_type-table.
-        DATA lo_table_alv TYPE REF TO lcl_table_alv.
-        CREATE OBJECT lo_table_alv
-          EXPORTING
-            ir_fld_value = ir_fld_value.
-
-        CHECK lo_table_alv->show( iv_skip_alv_check = abap_true ) = 'OK'.
-        lv_ok = abap_true.
-
-      WHEN zcl_eui_type=>mc_ui_type-string.
-        DATA lr_text     TYPE REF TO string.
-        DATA lo_memo     TYPE REF TO zcl_eui_memo.
-
-        lr_text ?= ir_fld_value->cur_value.
-        CREATE OBJECT lo_memo
-          EXPORTING
-            ir_text     = lr_text
-            iv_editable = lv_editable.
-        lo_memo->popup( ).
-        CHECK lo_memo->show( ) = 'OK'.
-        lv_ok = abap_true.
-
-        " Parameters
-      WHEN OTHERS.
-        FIELD-SYMBOLS <lv_value> TYPE any.
-        ASSIGN ir_fld_value->cur_value->* TO <lv_value>.
-        zcl_eui_screen=>edit_in_popup(
-         EXPORTING iv_label      = ir_fld_value->label
-                   iv_editable   = lv_editable
-         CHANGING  cv_ok         = lv_ok
-                   cv_value      = <lv_value> ).
-    ENDCASE.
-
-    CHECK lv_ok = abap_true.
+    CHECK go_editor->show_value( ir_fld_value      = ir_fld_value
+                                 iv_skip_alv_check = abap_true ) = abap_true.
     go_editor->sync_screen_ui( iv_message = '' ).
   ENDMETHOD.
 

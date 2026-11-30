@@ -1204,13 +1204,13 @@
     <item>
      <ID>I</ID>
      <KEY>D03</KEY>
-     <ENTRY>changed,</ENTRY>
+     <ENTRY>changed</ENTRY>
      <LENGTH>9</LENGTH>
     </item>
     <item>
      <ID>I</ID>
      <KEY>D04</KEY>
-     <ENTRY>inserted,</ENTRY>
+     <ENTRY>inserted</ENTRY>
      <LENGTH>10</LENGTH>
     </item>
     <item>
@@ -1224,6 +1224,24 @@
      <KEY>D06</KEY>
      <ENTRY>Value</ENTRY>
      <LENGTH>8</LENGTH>
+    </item>
+    <item>
+     <ID>I</ID>
+     <KEY>D07</KEY>
+     <ENTRY>Field</ENTRY>
+     <LENGTH>5</LENGTH>
+    </item>
+    <item>
+     <ID>I</ID>
+     <KEY>D08</KEY>
+     <ENTRY>Compare cell values</ENTRY>
+     <LENGTH>23</LENGTH>
+    </item>
+    <item>
+     <ID>I</ID>
+     <KEY>D09</KEY>
+     <ENTRY>Simple values. Nothing more to compare</ENTRY>
+     <LENGTH>42</LENGTH>
     </item>
     <item>
      <ID>I</ID>
@@ -1330,7 +1348,7 @@
     <item>
      <ID>I</ID>
      <KEY>H02</KEY>
-     <ENTRY>Select 2 versions or 1 version to compare with current value</ENTRY>
+     <ENTRY>Select 2 versions to compare</ENTRY>
      <LENGTH>64</LENGTH>
     </item>
     <item>
@@ -1342,7 +1360,7 @@
     <item>
      <ID>I</ID>
      <KEY>H04</KEY>
-     <ENTRY>Select 1 or 2 rows</ENTRY>
+     <ENTRY>Select exactly 2 rows</ENTRY>
      <LENGTH>23</LENGTH>
     </item>
     <item>
@@ -1374,6 +1392,12 @@
      <KEY>H09</KEY>
      <ENTRY>Value restored. Save the option to apply it</ENTRY>
      <LENGTH>43</LENGTH>
+    </item>
+    <item>
+     <ID>I</ID>
+     <KEY>H10</KEY>
+     <ENTRY>Compare current value with the same field in another system via RFC</ENTRY>
+     <LENGTH>67</LENGTH>
     </item>
     <item>
      <ID>I</ID>
@@ -1512,6 +1536,18 @@
      <KEY>STS</KEY>
      <ENTRY>Structure Search</ENTRY>
      <LENGTH>17</LENGTH>
+    </item>
+    <item>
+     <ID>I</ID>
+     <KEY>TG1</KEY>
+     <ENTRY>ON</ENTRY>
+     <LENGTH>3</LENGTH>
+    </item>
+    <item>
+     <ID>I</ID>
+     <KEY>TG2</KEY>
+     <ENTRY>OFF</ENTRY>
+     <LENGTH>4</LENGTH>
     </item>
     <item>
      <ID>I</ID>
@@ -1808,13 +1844,13 @@
       <item>
        <ID>I</ID>
        <KEY>D03</KEY>
-       <ENTRY>изменено,</ENTRY>
+       <ENTRY>изменено</ENTRY>
        <LENGTH>9</LENGTH>
       </item>
       <item>
        <ID>I</ID>
        <KEY>D04</KEY>
-       <ENTRY>добавлено,</ENTRY>
+       <ENTRY>добавлено</ENTRY>
        <LENGTH>10</LENGTH>
       </item>
       <item>
@@ -1828,6 +1864,24 @@
        <KEY>D06</KEY>
        <ENTRY>Значение</ENTRY>
        <LENGTH>8</LENGTH>
+      </item>
+      <item>
+       <ID>I</ID>
+       <KEY>D07</KEY>
+       <ENTRY>Поле</ENTRY>
+       <LENGTH>5</LENGTH>
+      </item>
+      <item>
+       <ID>I</ID>
+       <KEY>D08</KEY>
+       <ENTRY>Сравнить значения ячеек</ENTRY>
+       <LENGTH>23</LENGTH>
+      </item>
+      <item>
+       <ID>I</ID>
+       <KEY>D09</KEY>
+       <ENTRY>Простые значения. Больше нечего сравнивать</ENTRY>
+       <LENGTH>42</LENGTH>
       </item>
       <item>
        <ID>I</ID>
@@ -1934,7 +1988,7 @@
       <item>
        <ID>I</ID>
        <KEY>H02</KEY>
-       <ENTRY>Выберите 2 версии или 1 версию для сравнения с текущим значением</ENTRY>
+       <ENTRY>Выберите 2 версии для сравнения</ENTRY>
        <LENGTH>64</LENGTH>
       </item>
       <item>
@@ -1946,7 +2000,7 @@
       <item>
        <ID>I</ID>
        <KEY>H04</KEY>
-       <ENTRY>Выберите 1 или 2 строки</ENTRY>
+       <ENTRY>Выберите ровно 2 строки</ENTRY>
        <LENGTH>23</LENGTH>
       </item>
       <item>
@@ -1978,6 +2032,12 @@
        <KEY>H09</KEY>
        <ENTRY>Значение восстановлено. Сохраните настройку</ENTRY>
        <LENGTH>43</LENGTH>
+      </item>
+      <item>
+       <ID>I</ID>
+       <KEY>H10</KEY>
+       <ENTRY>Сравнить текущее значение с тем же полем в другой системе через RFC</ENTRY>
+       <LENGTH>67</LENGTH>
       </item>
       <item>
        <ID>I</ID>
@@ -2116,6 +2176,18 @@
        <KEY>STS</KEY>
        <ENTRY>Поиск в структуре</ENTRY>
        <LENGTH>17</LENGTH>
+      </item>
+      <item>
+       <ID>I</ID>
+       <KEY>TG1</KEY>
+       <ENTRY>ВКЛ</ENTRY>
+       <LENGTH>3</LENGTH>
+      </item>
+      <item>
+       <ID>I</ID>
+       <KEY>TG2</KEY>
+       <ENTRY>ВЫКЛ</ENTRY>
+       <LENGTH>4</LENGTH>
       </item>
       <item>
        <ID>I</ID>

@@ -30,8 +30,9 @@ CLASS lcl_history_logs DEFINITION INHERITING FROM lcl_tab FINAL FRIENDS zcl_eui_
   PRIVATE SECTION.
     CONSTANTS:
       BEGIN OF mc_button,
-        compare TYPE syucomm VALUE '_COMPARE',
-        restore TYPE syucomm VALUE '_RESTORE',
+        compare     TYPE syucomm VALUE '_COMPARE',
+        sys_compare TYPE syucomm VALUE '_SYS_COMPARE',
+        restore     TYPE syucomm VALUE '_RESTORE',
       END OF mc_button.
 
     METHODS:
@@ -180,25 +181,8 @@ CLASS lcl_history_logs IMPLEMENTATION.
     ASSIGN COMPONENT '_VALUE' OF STRUCTURE <ls_hist_table> TO <mv_value>.
     GET REFERENCE OF <mv_value> INTO mr_fld_copy->cur_value.
 
-    CASE mr_fld_copy->ui_type.
-        " Change logs of table
-      WHEN zcl_eui_type=>mc_ui_type-table.
-        DATA lo_table_alv TYPE REF TO lcl_table_alv.
-        CREATE OBJECT lo_table_alv
-          EXPORTING
-            ir_fld_value = mr_fld_copy.
-        lo_table_alv->show( ).
-
-        " Change logs of range
-      WHEN zcl_eui_type=>mc_ui_type-range.
-*        IF go_editor->is_editable( mr_fld_copy->is_editable ) <> abap_true.
-*          lv_read_only = abap_true.
-*        ENDIF.
-        zcl_eui_screen=>show_range(
-          is_field_desc = mr_fld_copy->field_desc
-          ir_cur_value  = mr_fld_copy->cur_value
-          iv_read_only  = abap_true ).
-    ENDCASE.
+    " Table or range of the version (read only, is_editable = abap_undefined)
+    go_editor->show_value( mr_fld_copy ).
   ENDMETHOD.
   METHOD _get_toolbar.
     FIELD-SYMBOLS <ls_button> LIKE LINE OF rt_toolbar.
@@ -207,7 +191,13 @@ CLASS lcl_history_logs IMPLEMENTATION.
     <ls_button>-function  = mc_button-compare.
     <ls_button>-icon      = icon_compare.
     <ls_button>-text      = 'Compare'(h01).
-    <ls_button>-quickinfo = 'Select 2 versions or 1 version to compare with current value'(h02).
+    <ls_button>-quickinfo = 'Select 2 versions to compare'(h02).
+
+    APPEND INITIAL LINE TO rt_toolbar ASSIGNING <ls_button>.
+    <ls_button>-function  = mc_button-sys_compare.
+    <ls_button>-icon      = icon_compare.
+    <ls_button>-text      = 'Compare with system'(c01).
+    <ls_button>-quickinfo = 'Compare current value with the same field in another system via RFC'(h10).
 
     APPEND INITIAL LINE TO rt_toolbar ASSIGNING <ls_button>.
     <ls_button>-function  = mc_button-restore.
@@ -225,6 +215,12 @@ CLASS lcl_history_logs IMPLEMENTATION.
     CASE e_ucomm.
       WHEN mc_button-compare.
         _compare( lt_index ).
+
+      WHEN mc_button-sys_compare.
+        DATA ls_db_key TYPE ts_db_key.
+        MOVE-CORRESPONDING zsaqo3_general_info TO ls_db_key.
+        lcl_sys_compare=>compare_field( is_db_key    = ls_db_key
+                                        ir_fld_value = mr_fld_value ).
 
       WHEN mc_button-restore.
         _restore( lt_index ).
@@ -279,49 +275,34 @@ CLASS lcl_history_logs IMPLEMENTATION.
     ASSIGN mr_table->* TO <lt_hist_table>.
     CHECK sy-subrc = 0.
 
-    DATA lv_count TYPE i.
-    lv_count = lines( it_index ).
-    CASE lv_count.
-        " Selected version <-> current value
-      WHEN 1.
-        READ TABLE it_index INTO lv_index INDEX 1.
-        READ TABLE <lt_hist_table> ASSIGNING <ls_hist_row> INDEX lv_index.
-        CHECK sy-subrc = 0.
+    " Exactly 2 versions (current value -> 'Compare with system' with NONE)
+    IF lines( it_index ) <> 2.
+      MESSAGE 'Select exactly 2 rows'(h04) TYPE 'S' DISPLAY LIKE 'E'.
+      RETURN.
+    ENDIF.
 
-        ASSIGN COMPONENT '_VALUE' OF STRUCTURE <ls_hist_row> TO <lv_value>.
-        GET REFERENCE OF <lv_value> INTO lr_old.
-        lv_old_title = _get_version_title( <ls_hist_row> ).
+    " Newest on the top -> the second one is older
+    READ TABLE it_index INTO lv_index INDEX 2.
+    READ TABLE <lt_hist_table> ASSIGNING <ls_hist_row> INDEX lv_index.
+    CHECK sy-subrc = 0.
+    ASSIGN COMPONENT '_VALUE' OF STRUCTURE <ls_hist_row> TO <lv_value>.
+    GET REFERENCE OF <lv_value> INTO lr_old.
+    lv_old_title = _get_version_title( <ls_hist_row> ).
 
-        lr_new       = mr_fld_value->cur_value.
-        lv_new_title = 'Current value'(h05).
-
-        " 2 versions. Newest on the top -> the second one is older
-      WHEN 2.
-        READ TABLE it_index INTO lv_index INDEX 2.
-        READ TABLE <lt_hist_table> ASSIGNING <ls_hist_row> INDEX lv_index.
-        CHECK sy-subrc = 0.
-        ASSIGN COMPONENT '_VALUE' OF STRUCTURE <ls_hist_row> TO <lv_value>.
-        GET REFERENCE OF <lv_value> INTO lr_old.
-        lv_old_title = _get_version_title( <ls_hist_row> ).
-
-        READ TABLE it_index INTO lv_index INDEX 1.
-        READ TABLE <lt_hist_table> ASSIGNING <ls_hist_row> INDEX lv_index.
-        CHECK sy-subrc = 0.
-        ASSIGN COMPONENT '_VALUE' OF STRUCTURE <ls_hist_row> TO <lv_value>.
-        GET REFERENCE OF <lv_value> INTO lr_new.
-        lv_new_title = _get_version_title( <ls_hist_row> ).
-
-      WHEN OTHERS.
-        MESSAGE 'Select 1 or 2 rows'(h04) TYPE 'S' DISPLAY LIKE 'E'.
-        RETURN.
-    ENDCASE.
+    READ TABLE it_index INTO lv_index INDEX 1.
+    READ TABLE <lt_hist_table> ASSIGNING <ls_hist_row> INDEX lv_index.
+    CHECK sy-subrc = 0.
+    ASSIGN COMPONENT '_VALUE' OF STRUCTURE <ls_hist_row> TO <lv_value>.
+    GET REFERENCE OF <lv_value> INTO lr_new.
+    lv_new_title = _get_version_title( <ls_hist_row> ).
 
     CONCATENATE 'Compare'(h01) mr_fld_value->label INTO lv_title SEPARATED BY space.
-    lcl_diff=>show( ir_old       = lr_old
-                    ir_new       = lr_new
-                    iv_title     = lv_title
-                    iv_old_title = lv_old_title
-                    iv_new_title = lv_new_title ).
+    lcl_diff=>show( ir_old        = lr_old
+                    ir_new        = lr_new
+                    iv_title      = lv_title
+                    iv_old_title  = lv_old_title
+                    iv_new_title  = lv_new_title
+                    is_field_desc = mr_fld_value->field_desc ).
   ENDMETHOD.
 
   METHOD _restore.

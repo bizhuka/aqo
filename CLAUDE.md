@@ -106,8 +106,10 @@ it uses `cl_gui_cfw=>set_new_ok_code`, so do NOT call it from inside a popup; se
 
 ## 5. Features implemented in branch `claude/blissful-euler-i8a9gr` (commit 45ac5b5)
 
-Status: **written, NOT yet activated/tested in SAP** (user will test). abaplint (v702) showed no parser
-errors; remaining warnings are only unresolved `zcl_eui_*`, ICON and CNTB type-pool names.
+Status (2026-11-29): **active on R1S-200** (packages `$AQO`/`$EUI`, no TR). 45ac5b5 was already active there;
+c4a9ecb (cell diff) was deployed via ABAP FS and activated, text symbol D06 added in EN only (RU missing on R1S).
+A temporary ABAP Unit test of `lcl_diff=>compare_values` (table/range/memo/scalar) passed on R1S, then was removed.
+GUI behaviour (popups, colours, filter) NOT yet tested by the user.
 
 ### 5.1 Generic diff (cell level) — `zaqo_editor3_diff.prog.abap`
 * Public API unchanged for callers: `lcl_diff=>show( ir_old ir_new iv_title iv_old_title iv_new_title )`,
@@ -172,6 +174,54 @@ errors; remaining warnings are only unresolved `zcl_eui_*`, ICON and CNTB type-p
   (user must Save). Disabled when editor is read-only.
 * Test locally with destination `NONE` (all fields must be "Equal"; change something unsaved → "Values differ").
 
+### 5.3a Changes of 2026-11-29 (active on R1S-200, not committed yet at time of writing)
+* `lcl_tab->_on_toolbar` rebuilds the toolbar also when `e_interactive = 'X'` (before: `set_toolbar_interactive( )`
+  emptied the toolbar). New `lcl_tab->_add_toggle_button` ('Text: ON/OFF', icon filter/filter_undo) used by
+  diff viewer and sys compare.
+* Diff "Only differences" ON = rows `_STATUS <> '='` AND columns hidden (`no_out` via frontend fcat) when
+  `ts_column-is_diff = false` and not `is_key` (user defined table key) and > 1 column. State remembered in
+  class-data `mv_last_only_diff` for the next popups of the session.
+* `_ICON` column: changed row = `ICON_COMPARE`, hotspot -> `lcl_diff=>drill_down( )`:
+  row details (`compare_row`: 1 row per column FIELD|VALUE, typed cells kept in `ts_result-t_pair`) ->
+  click again -> `compare_values( iv_words = 'X' )` of the cell (nested table restored from JSON via
+  `ts_column-deep_type`; 1-line text split into words; simple value -> 1 row). 1-column results drill
+  directly into the cell; simple values stop with message D09.
+* `compare_values( is_field_desc )` / `show( is_field_desc )`: column labels from the AQO declaration
+  (`sub_fdesc`) instead of DDIC labels.
+* History popup: button **Compare with system** after **Compare** -> `lcl_sys_compare=>compare_field( )`
+  (remote value of this field <-> current value). Include `sys_compare` moved before `history_logs`.
+  `lcl_sys_compare` split: `_read_remote` (RFC popup + call), `_get_last_history`, `_show_diff`.
+* `ZFM_AQO_READ_OPTION`: `VIEW_AUTHORITY_CHECK` commented out (only S_RFC needed).
+* Text symbols D07-D09, H10, TG1, TG2 (EN+RU in XML; on R1S only EN).
+* Real test data: R1S option `ZPY_047` / `REPORT`, field `T_F200_OPT` (sorted table key TRAN_KIND+FLD,
+  nested range LGART, 5 versions).
+
+### 5.3b Changes of 2026-11-30 (after first GUI test; active on R1S-200, not committed)
+* "Only differences" hides equal key columns too (`is_key` removed).
+* Grid title (LVC_TITLE = 70 chars, was truncated) = `<what>: <old> <-> <new>`; `<what>` = field name
+  (`show( )` passes `is_field_desc-name`), drill down appends ` / #row / column`; too long -> last part only.
+  Counts moved to toolbar (disabled buttons, only non-zero; D03/D04 without comma).
+* Drill down stops earlier (`lcl_diff=>_get_drill`, public `can_drill`): only tables/structures
+  (even 1 side empty) and texts filled on both sides with several words. Row with 1 changed cell -> its
+  values directly; several changed cells with at least 1 complex -> row details. Not drillable icons get
+  `cl_gui_alv_grid=>mc_style_hotspot_no` in new `_STYLE` (LVC_T_STYL) component, `layout-stylefname`.
+* Row details text applies conversion exits for C fields with edit mask (SPRAS shown as `EN`).
+* Cell values in popup (reuse): `_edit_1_value` of Field settings moved to public `lcl_editor->show_value( )`
+  (range -> `show_range`, table -> `lcl_table_alv`, string -> `zcl_eui_memo`, other -> `edit_in_popup`;
+  read only if `is_editable = abap_undefined`). Used by Field settings, History popup (`_VALUE_UI`) and diff
+  viewer. Diff: `ts_column-is_popup` (nested table/range or string component), `ts_column-fld_desc` /
+  `ts_pair-fld_desc` from declaration (fallback `zcl_eui_type=>get_field_desc( )` by data);
+  `lcl_diff=>can_show_cell( )` / `get_cell_value( )`; old/new value columns are hotspots, empty cells get
+  `mc_style_hotspot_no`.
+* Row matching, 2 passes: LCS on whole row text, then inside each delete/insert block LCS on key text
+  (`ts_column-is_key` = user defined table key, else all non-deep columns; skipped if key = all columns).
+  Same key -> changed row; leftovers paired side by side (`_pair_lines`). `_get_lcs_ops` has separate
+  old/new ranges. Real case: STRUCT_OPT-ALT_LAND_TEXT R1D vs R1S (EMAILS differ in most rows) was fully
+  shifted before; now 90 inserted at top, AD<->AD ... (210 changed, 19 inserted).
+* History: Compare needs exactly 2 versions (H02/H04 changed; H05 unused).
+* System compare list: values differ = yellow (C300, led yellow); declaration-only difference = no color
+  (led green); error stays red.
+
 ### 5.4 Other changes
 * `zaqo_editor3.prog.abap` – 2 new INCLUDEs; `zaqo_editor3.prog.xml` – 39 new text symbols (EN+RU).
 * `README.md` – section "Compare & rollback".
@@ -180,9 +230,10 @@ errors; remaining warnings are only unresolved `zcl_eui_*`, ICON and CNTB type-p
 1. Icons `ICON_COMPARE`, `ICON_SYSTEM_UNDO` exist on the release (else replace).
 2. `cntb_btype_check` + `checked` toggle button renders; `set_toolbar_interactive( )` refreshes it.
 3. `zcl_eui_screen=>edit_in_popup` works with `RFCDES-RFCDEST` (F4 for destination).
-4. Diff popup: `CHANGE_STYLES` handler fires (needs eui version with `ZCL_EUI_ALV_STYLE` + event `CHANGE_STYLES`,
-   GitHub eui commit 3369a59 / 2026-09-26); highlighted cells correct after "Only differences" filter
-   (row_id in style table = index of outtab?); RTTC accepts component names `_STATUS` etc.
+4. Diff popup: R1S eui HAS `ZCL_EUI_ALV_STYLE` + event `CHANGE_STYLES` (raised in `on_before_send`) and RTTC
+   accepts `_STATUS` etc. (unit test). Still open (GUI): highlighted cells correct after "Only differences" filter.
+   Evidence: `LVC_S_DATA-ROW_POS` = output line, `ROW_ID` = outtab index (eui `_merge` reads data table INDEX row_id).
+   Cosmetic: value columns have no `no_zero` -> empty side of inserted/deleted row shows `0` for numbers.
 5. Restore in DEV (no `mo_screen`) and in PROD (cur_value points to screen context) – Save button must become active.
 6. Assigning history `_VALUE` (dynamic structure component) to `cur_value` for table/range fields (types are built from the same field_desc → should be compatible).
 7. RFC FM activation as remote-enabled; behaviour when the target system has no AQO (system_failure message is shown).

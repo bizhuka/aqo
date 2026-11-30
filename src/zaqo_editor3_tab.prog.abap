@@ -35,6 +35,13 @@ CLASS lcl_tab DEFINITION ABSTRACT.
       _get_toolbar
         RETURNING VALUE(rt_toolbar) TYPE ttb_button,
 
+      " Toggle button 'Text: ON' / 'Text: OFF'
+      _add_toggle_button
+        IMPORTING iv_function TYPE syucomm
+                  iv_text     TYPE csequence
+                  iv_on       TYPE abap_bool
+        CHANGING  ct_toolbar  TYPE ttb_button,
+
       _get_filter
         RETURNING VALUE(rt_filter) TYPE lvc_t_filt,
 
@@ -165,10 +172,30 @@ CLASS lcl_tab IMPLEMENTATION.
     rs_layout-smalltitle = 'X'.
   ENDMETHOD.
 
-  METHOD _on_toolbar.
+  METHOD _on_toolbar.                                     "#EC NEEDED
+    " Also after set_toolbar_interactive( ) (e_interactive = 'X'). Otherwise the toolbar is empty
     CLEAR e_object->mt_toolbar[].
-    CHECK e_interactive <> abap_true.
     e_object->mt_toolbar = _get_toolbar( ).
+  ENDMETHOD.
+
+  METHOD _add_toggle_button.
+    DATA lv_text TYPE string.
+    FIELD-SYMBOLS <ls_button> LIKE LINE OF ct_toolbar.
+
+    CONCATENATE iv_text ':' INTO lv_text.
+
+    APPEND INITIAL LINE TO ct_toolbar ASSIGNING <ls_button>.
+    <ls_button>-function  = iv_function.
+    <ls_button>-butn_type = cntb_btype_check.
+    <ls_button>-checked   = iv_on.
+    IF iv_on = abap_true.
+      <ls_button>-icon = icon_filter.
+      CONCATENATE lv_text 'ON'(tg1) INTO <ls_button>-text SEPARATED BY space.
+    ELSE.
+      <ls_button>-icon = icon_filter_undo.
+      CONCATENATE lv_text 'OFF'(tg2) INTO <ls_button>-text SEPARATED BY space.
+    ENDIF.
+    <ls_button>-quickinfo = iv_text.
   ENDMETHOD.
 
   METHOD _on_data_changed.                                  "#EC NEEDED

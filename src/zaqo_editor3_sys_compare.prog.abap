@@ -9,7 +9,13 @@ CLASS lcl_sys_compare DEFINITION INHERITING FROM lcl_tab FINAL FRIENDS zcl_eui_e
       start
         IMPORTING
                   is_db_key       TYPE ts_db_key
-        RETURNING VALUE(rv_copied) TYPE abap_bool.
+        RETURNING VALUE(rv_copied) TYPE abap_bool,
+
+      " Ask RFC destination & compare 1 field: remote value <-> current value
+      compare_field
+        IMPORTING
+          is_db_key    TYPE ts_db_key
+          ir_fld_value TYPE REF TO lcl_editor=>ts_fld_value.
 
     METHODS:
       constructor
@@ -81,11 +87,39 @@ CLASS lcl_sys_compare DEFINITION INHERITING FROM lcl_tab FINAL FRIENDS zcl_eui_e
         is_editable  TYPE zdaqo_edit_in_prod,
         error_text   TYPE string,
       END OF ts_value,
-      tt_value TYPE HASHED TABLE OF ts_value WITH UNIQUE KEY name.
+      tt_value TYPE HASHED TABLE OF ts_value WITH UNIQUE KEY name,
+
+      " Option in remote system
+      BEGIN OF ts_remote,
+        ok      TYPE abap_bool,
+        sys     TYPE string, " SID/client (destination)
+        t_field TYPE zcl_aqo_helper=>tt_field_value,
+      END OF ts_remote.
 
     CLASS-DATA:
       " Last used destination in current session
       mv_last_dest TYPE rfcdes-rfcdest.
+
+    CLASS-METHODS:
+      " Ask RFC destination & read the option in remote system
+      _read_remote
+        IMPORTING
+                  is_db_key        TYPE ts_db_key
+        RETURNING VALUE(rs_remote) TYPE ts_remote,
+
+      " Last (current) value of the remote field
+      _get_last_history
+        IMPORTING
+                  is_remote         TYPE zcl_aqo_helper=>ts_field_value
+        RETURNING VALUE(rs_history) TYPE zcl_aqo_helper=>ts_history_value,
+
+      " Side by side: remote (left) <-> current (right)
+      _show_diff
+        IMPORTING
+          ir_remote     TYPE REF TO data
+          ir_local      TYPE REF TO data
+          is_field_desc TYPE zcl_eui_type=>ts_field_desc
+          iv_remote_sys TYPE csequence.
 
     DATA:
       mt_cmp        TYPE tt_cmp,
@@ -123,6 +157,78 @@ ENDCLASS.
 
 CLASS lcl_sys_compare IMPLEMENTATION.
   METHOD start.
+    DATA ls_remote TYPE ts_remote.
+
+    ls_remote = _read_remote( is_db_key ).
+    CHECK ls_remote-ok = abap_true.
+
+    DATA lo_compare TYPE REF TO lcl_sys_compare.
+    CREATE OBJECT lo_compare
+      EXPORTING
+        it_remote     = ls_remote-t_field
+        iv_remote_sys = ls_remote-sys.
+    lo_compare->show( ).
+
+    rv_copied = lo_compare->mv_copied.
+  ENDMETHOD.
+
+  METHOD compare_field.
+    DATA ls_remote  TYPE ts_remote.
+    DATA lr_remote  TYPE REF TO zcl_aqo_helper=>ts_field_value.
+    DATA ls_history TYPE zcl_aqo_helper=>ts_history_value.
+    DATA lr_value   TYPE REF TO data.
+    DATA lo_error   TYPE REF TO zcx_eui_exception.
+
+    CHECK ir_fld_value IS NOT INITIAL.
+    ls_remote = _read_remote( is_db_key ).
+    CHECK ls_remote-ok = abap_true.
+
+    " Not existing in remote system -> compare with empty value
+    READ TABLE ls_remote-t_field REFERENCE INTO lr_remote
+     WITH TABLE KEY name = ir_fld_value->name.
+    IF sy-subrc = 0.
+      ls_history = _get_last_history( lr_remote->* ).
+    ELSE.
+      MESSAGE 'Only in current system'(c07) TYPE 'S'.
+    ENDIF.
+
+    " Convert to current declaration
+    TRY.
+        lr_value = lcl_diff=>json_to_data( iv_json       = ls_history-h_value
+                                           is_field_desc = ir_fld_value->field_desc ).
+      CATCH zcx_eui_exception INTO lo_error.
+        MESSAGE lo_error TYPE 'S' DISPLAY LIKE 'E'.
+        RETURN.
+    ENDTRY.
+
+    _show_diff( ir_remote     = lr_value
+                ir_local      = ir_fld_value->cur_value
+                is_field_desc = ir_fld_value->field_desc
+                iv_remote_sys = ls_remote-sys ).
+  ENDMETHOD.
+
+  METHOD _get_last_history.
+    DATA lv_last TYPE i.
+    lv_last = lines( is_remote-value ).
+    READ TABLE is_remote-value INTO rs_history INDEX lv_last.
+  ENDMETHOD.
+
+  METHOD _show_diff.
+    DATA lv_title     TYPE string.
+    DATA lv_old_title TYPE string.
+
+    CONCATENATE 'Compare'(h01) is_field_desc-label INTO lv_title SEPARATED BY space.
+    CONCATENATE 'Remote'(c18) iv_remote_sys INTO lv_old_title SEPARATED BY space.
+
+    lcl_diff=>show( ir_old        = ir_remote
+                    ir_new        = ir_local
+                    iv_title      = lv_title
+                    iv_old_title  = lv_old_title
+                    iv_new_title  = 'Current system'(c19)
+                    is_field_desc = is_field_desc ).
+  ENDMETHOD.
+
+  METHOD _read_remote.
     DATA lv_dest        TYPE rfcdes-rfcdest.
     DATA lv_ok          TYPE abap_bool.
     DATA lv_fields      TYPE xstring.
@@ -130,8 +236,6 @@ CLASS lcl_sys_compare IMPLEMENTATION.
     DATA lv_sysid       TYPE sysysid.
     DATA lv_mandt       TYPE symandt.
     DATA lv_message     TYPE c LENGTH 255.
-    DATA lt_remote      TYPE zcl_aqo_helper=>tt_field_value.
-    DATA lv_remote_sys  TYPE string.
     DATA lo_error       TYPE REF TO cx_root.
 
     CHECK go_editor->mo_option IS NOT INITIAL
@@ -187,23 +291,15 @@ CLASS lcl_sys_compare IMPLEMENTATION.
         IF lv_fields IS NOT INITIAL.
           CALL TRANSFORMATION id
            SOURCE XML lv_fields
-           RESULT field_opt = lt_remote.
+           RESULT field_opt = rs_remote-t_field.
         ENDIF.
       CATCH cx_root INTO lo_error.                       "#EC CATCH_ALL
         MESSAGE lo_error TYPE 'S' DISPLAY LIKE 'E'.
         RETURN.
     ENDTRY.
 
-    CONCATENATE lv_sysid `/` lv_mandt ` (` lv_dest `)` INTO lv_remote_sys.
-
-    DATA lo_compare TYPE REF TO lcl_sys_compare.
-    CREATE OBJECT lo_compare
-      EXPORTING
-        it_remote     = lt_remote
-        iv_remote_sys = lv_remote_sys.
-    lo_compare->show( ).
-
-    rv_copied = lo_compare->mv_copied.
+    CONCATENATE lv_sysid `/` lv_mandt ` (` lv_dest `)` INTO rs_remote-sys.
+    rs_remote-ok = abap_true.
   ENDMETHOD.
 
   METHOD constructor.
@@ -217,8 +313,7 @@ CLASS lcl_sys_compare IMPLEMENTATION.
     DATA lr_value     TYPE REF TO ts_value.
     DATA lr_fld_value TYPE REF TO lcl_editor=>ts_fld_value.
     DATA lr_remote    TYPE REF TO zcl_aqo_helper=>ts_field_value.
-    DATA lr_history   TYPE REF TO zcl_aqo_helper=>ts_history_value.
-    DATA lv_last      TYPE i.
+    DATA ls_history   TYPE zcl_aqo_helper=>ts_history_value.
     DATA lo_error     TYPE REF TO zcx_eui_exception.
 
     CLEAR mt_value.
@@ -248,13 +343,10 @@ CLASS lcl_sys_compare IMPLEMENTATION.
       lr_value->remote_exist = abap_true.
       lr_value->remote_desc  = lr_remote->field_desc.
 
-      lv_last = lines( lr_remote->value ).
-      READ TABLE lr_remote->value REFERENCE INTO lr_history INDEX lv_last.
-      IF sy-subrc = 0.
-        lr_value->remote_json  = lr_history->h_value.
-        lr_value->remote_date  = lr_history->changed.
-        lr_value->remote_login = lr_history->login.
-      ENDIF.
+      ls_history = _get_last_history( lr_remote->* ).
+      lr_value->remote_json  = ls_history-h_value.
+      lr_value->remote_date  = ls_history-changed.
+      lr_value->remote_login = ls_history-login.
 
       " Convert to current declaration
       TRY.
@@ -290,8 +382,7 @@ CLASS lcl_sys_compare IMPLEMENTATION.
     DATA ls_cmp       TYPE ts_cmp.
     DATA lr_value     TYPE REF TO ts_value.
     DATA lr_fld_value TYPE REF TO lcl_editor=>ts_fld_value.
-    DATA lr_history   TYPE REF TO zcl_aqo_helper=>ts_history_value.
-    DATA lv_last      TYPE i.
+    DATA ls_history   TYPE zcl_aqo_helper=>ts_history_value.
 
     CLEAR mt_cmp.
     LOOP AT mt_value REFERENCE INTO lr_value.             "#EC CI_HASHSEQ
@@ -304,12 +395,9 @@ CLASS lcl_sys_compare IMPLEMENTATION.
       READ TABLE go_editor->mt_fld_value REFERENCE INTO lr_fld_value
        WITH KEY name = lr_value->name.
       IF sy-subrc = 0.
-        lv_last = lines( lr_fld_value->value ).
-        READ TABLE lr_fld_value->value REFERENCE INTO lr_history INDEX lv_last.
-        IF sy-subrc = 0.
-          ls_cmp-local_changed = lr_history->changed.
-          ls_cmp-local_login   = lr_history->login.
-        ENDIF.
+        ls_history = _get_last_history( lr_fld_value->_field_value ).
+        ls_cmp-local_changed = ls_history-changed.
+        ls_cmp-local_login   = ls_history-login.
       ENDIF.
 
       _fill_cmp_row( EXPORTING is_value = lr_value->*
@@ -353,12 +441,13 @@ CLASS lcl_sys_compare IMPLEMENTATION.
     ENDIF.
 
     CASE cs_cmp-status.
-      WHEN mc_status-equal.
+        " Values are the same (Only labels, types... of declaration may differ)
+      WHEN mc_status-equal OR mc_status-declaration.
         cs_cmp-icon = icon_led_green.
-      WHEN mc_status-declaration.
+      WHEN mc_status-differ.
         cs_cmp-icon      = icon_led_yellow.
         cs_cmp-row_color = 'C300'.
-      WHEN mc_status-differ OR mc_status-error.
+      WHEN mc_status-error.
         cs_cmp-icon      = icon_led_red.
         cs_cmp-row_color = 'C600'.
       WHEN OTHERS.
@@ -447,12 +536,10 @@ CLASS lcl_sys_compare IMPLEMENTATION.
   METHOD _get_toolbar.
     FIELD-SYMBOLS <ls_button> LIKE LINE OF rt_toolbar.
 
-    APPEND INITIAL LINE TO rt_toolbar ASSIGNING <ls_button>.
-    <ls_button>-function  = mc_button-only_diff.
-    <ls_button>-icon      = icon_filter.
-    <ls_button>-text      = <ls_button>-quickinfo = 'Only differences'(d01).
-    <ls_button>-butn_type = cntb_btype_check.
-    <ls_button>-checked   = mv_only_diff.
+    _add_toggle_button( EXPORTING iv_function = mc_button-only_diff
+                                  iv_text     = 'Only differences'(d01)
+                                  iv_on       = mv_only_diff
+                        CHANGING  ct_toolbar  = rt_toolbar ).
 
     APPEND INITIAL LINE TO rt_toolbar ASSIGNING <ls_button>.
     <ls_button>-butn_type = cntb_btype_sep.
@@ -468,10 +555,8 @@ CLASS lcl_sys_compare IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD _on_hotspot_click.
-    DATA lr_cmp       TYPE REF TO ts_cmp.
-    DATA lr_value     TYPE REF TO ts_value.
-    DATA lv_title     TYPE string.
-    DATA lv_old_title TYPE string.
+    DATA lr_cmp   TYPE REF TO ts_cmp.
+    DATA lr_value TYPE REF TO ts_value.
 
     CHECK e_column_id-fieldname = 'DIFF'.
     READ TABLE mt_cmp REFERENCE INTO lr_cmp INDEX e_row_id-index.
@@ -483,14 +568,10 @@ CLASS lcl_sys_compare IMPLEMENTATION.
       AND lr_value->local_ref  IS NOT INITIAL
       AND lr_value->remote_ref IS NOT INITIAL.
 
-    CONCATENATE 'Compare'(h01) lr_value->field_desc-label INTO lv_title SEPARATED BY space.
-    CONCATENATE 'Remote'(c18) mv_remote_sys INTO lv_old_title SEPARATED BY space.
-
-    lcl_diff=>show( ir_old       = lr_value->remote_ref
-                    ir_new       = lr_value->local_ref
-                    iv_title     = lv_title
-                    iv_old_title = lv_old_title
-                    iv_new_title = 'Current system'(c19) ).
+    _show_diff( ir_remote     = lr_value->remote_ref
+                ir_local      = lr_value->local_ref
+                is_field_desc = lr_value->field_desc
+                iv_remote_sys = mv_remote_sys ).
   ENDMETHOD.
 
   METHOD _on_user_command.

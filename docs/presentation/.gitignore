@@ -1,0 +1,3 @@
+# Screenshots of a real SAP system and generated decks stay local
+screenshots/
+*.pptx

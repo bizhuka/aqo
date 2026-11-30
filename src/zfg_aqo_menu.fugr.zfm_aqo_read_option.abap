@@ -23,17 +23,22 @@ FUNCTION zfm_aqo_read_option.
   ev_sysid = sy-sysid.
   ev_mandt = sy-mandt.
 
-  " Same check as SE16 (S_TABU_DIS / S_TABU_NAM)
-  CALL FUNCTION 'VIEW_AUTHORITY_CHECK'
-    EXPORTING
-      view_action                = 'S'
-      view_name                  = 'ZTAQO_OPTION'
-      no_warning_for_clientindep = abap_true
-    EXCEPTIONS
-      OTHERS                     = 1.
-  IF sy-subrc <> 0.
-    RAISE no_authority.
-  ENDIF.
+  " Authorization check is switched off: option values are not secret and are shown
+  " in ZAQO_VIEWER_OLD anyway. The RFC user still needs S_RFC for function group
+  " ZFG_AQO_MENU (RFC_TYPE = FUGR, ACTVT = 16).
+  " To restrict reading to users with display rights for the table (same as SE16:
+  " S_TABU_DIS action 03 for the table authorization group or S_TABU_NAM for ZTAQO_OPTION)
+  " uncomment the check below. Exception NO_AUTHORITY is handled in the editor.
+*  CALL FUNCTION 'VIEW_AUTHORITY_CHECK'
+*    EXPORTING
+*      view_action                = 'S'
+*      view_name                  = 'ZTAQO_OPTION'
+*      no_warning_for_clientindep = abap_true
+*    EXCEPTIONS
+*      OTHERS                     = 1.
+*  IF sy-subrc <> 0.
+*    RAISE no_authority.
+*  ENDIF.
 
   SELECT SINGLE fields description INTO (ev_fields, ev_description)
   FROM ztaqo_option
