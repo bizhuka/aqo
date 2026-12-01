@@ -153,18 +153,18 @@ Each slide has these parts:
   > the editor, and you still decide whether to save it. Saving creates a new version, so even a
   > rollback stays in the history.
 
-## 12. Setup
+## 12. DEV, QAS and PRD
 
-* **Screenshot:** none (do not show SM59 technical settings)
+* **Screenshot:** none (diagram: three systems with "Compare with system" between them)
 * **Slide text:**
-  * SM59: ABAP connection (type 3) to the other system
-  * There: AQO with remote-enabled FM `ZFM_AQO_READ_OPTION`
-  * RFC user: `S_RFC` for function group `ZFG_AQO_MENU`
-  * Test in one system with destination `NONE`
+  * DEV: options are designed and tried
+  * QAS: tested with real scenarios
+  * PRD: users work with these values
+  * Any pair of systems, in any direction: one field or the whole option
 * **Narration:**
-  > The setup is small. Create an ABAP connection in SM59. In the other system AQO must be installed,
-  > and the RFC user needs authorization to call the function group ZFG_AQO_MENU. With destination
-  > NONE you can try everything in one system.
+  > The same option lives in development, quality and production, and each copy can drift. Open the
+  > option in any of them, press Compare with system, choose another system, and you see at once what
+  > is different between DEV, QAS and PRD.
 
 ## 13. Summary
 

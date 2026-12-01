@@ -1,4 +1,4 @@
-# CLAUDE.md — AQO (ABAP Quick Options)
+# AGENTS.md — AQO (ABAP Quick Options)
 
 Context file for continuing work on this repository. Read it fully before changing code.
 
