@@ -334,7 +334,8 @@ CLASS lcl_diff_viewer DEFINITION INHERITING FROM lcl_tab FINAL FRIENDS zcl_eui_e
       mv_what      TYPE string, " Path: field / row / column
       mv_old_title TYPE string,
       mv_new_title TYPE string,
-      mv_only_diff TYPE abap_bool.
+      mv_only_diff TYPE abap_bool,
+      mt_hidden    TYPE lvc_t_fnam. " Columns hidden by 'Only differences' (not by the user)
 
     METHODS:
       _on_change_styles FOR EVENT change_styles OF zcl_eui_alv
@@ -1862,6 +1863,15 @@ CLASS lcl_diff_viewer IMPLEMENTATION.
 
     " Highlight the exact cells
     SET HANDLER _on_change_styles FOR mo_alv.
+
+    " Columns hidden from the beginning
+    FIELD-SYMBOLS <ls_column> TYPE lcl_diff=>ts_column.
+    CLEAR mt_hidden.
+    LOOP AT ms_result-t_column ASSIGNING <ls_column>.
+      CHECK _is_hidden( <ls_column> ) = abap_true.
+      APPEND <ls_column>-old_fld TO mt_hidden.
+      APPEND <ls_column>-new_fld TO mt_hidden.
+    ENDLOOP.
   ENDMETHOD.
 
   METHOD _on_change_styles.
@@ -2081,8 +2091,9 @@ CLASS lcl_diff_viewer IMPLEMENTATION.
 
   METHOD _apply_only_diff.
     DATA lt_catalog TYPE lvc_t_fcat.
+    DATA lt_order   TYPE lvc_t_fcat.
     DATA lt_filter  TYPE lvc_t_filt.
-    DATA lv_hidden  TYPE abap_bool.
+    DATA lv_fld     TYPE lvc_fname.
     FIELD-SYMBOLS: <ls_column>  TYPE lcl_diff=>ts_column,
                    <ls_catalog> TYPE lvc_s_fcat.
 
@@ -2090,14 +2101,36 @@ CLASS lcl_diff_viewer IMPLEMENTATION.
     lt_filter = _get_filter( ).
     io_grid->set_filter_criteria( lt_filter ).
 
-    " Columns
+    " OFF -> show only columns hidden by this button. Columns hidden by the user stay hidden
     io_grid->get_frontend_fieldcatalog( IMPORTING et_fieldcatalog = lt_catalog ).
+    LOOP AT mt_hidden INTO lv_fld.
+      READ TABLE lt_catalog ASSIGNING <ls_catalog> WITH KEY fieldname = lv_fld.
+      CHECK sy-subrc = 0.
+      <ls_catalog>-no_out = abap_false.
+    ENDLOOP.
+    CLEAR mt_hidden.
+
+    " ON -> hide equal columns
     LOOP AT ms_result-t_column ASSIGNING <ls_column>.
-      lv_hidden = _is_hidden( <ls_column> ).
+      CHECK _is_hidden( <ls_column> ) = abap_true.
       LOOP AT lt_catalog ASSIGNING <ls_catalog>
            WHERE fieldname = <ls_column>-old_fld OR fieldname = <ls_column>-new_fld.
-        <ls_catalog>-no_out = lv_hidden.
+        CHECK <ls_catalog>-no_out <> abap_true.
+        <ls_catalog>-no_out = abap_true.
+        APPEND <ls_catalog>-fieldname TO mt_hidden.
       ENDLOOP.
+    ENDLOOP.
+
+    " Order: the frontend numbers only visible columns, hidden ones still have old positions.
+    " Otherwise returned columns are mixed with others (even on the other side of the icon)
+    lt_order = _get_catalog( ).
+    LOOP AT lt_catalog ASSIGNING <ls_catalog>.
+      READ TABLE lt_order TRANSPORTING NO FIELDS WITH KEY fieldname = <ls_catalog>-fieldname.
+      IF sy-subrc = 0.
+        <ls_catalog>-col_pos = sy-tabix.
+      ELSE.
+        <ls_catalog>-col_pos = lines( lt_order ) + 1. " Not displayed (_STYLE)
+      ENDIF.
     ENDLOOP.
     io_grid->set_frontend_fieldcatalog( lt_catalog ).
 
