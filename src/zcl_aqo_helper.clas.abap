@@ -86,6 +86,9 @@ public section.
       !IV_TCODE type SYTCODE optional
     returning
       value(RV_OK) type ABAP_BOOL .
+  class-methods IS_UI5_MODE
+    returning
+      value(RV_OK) type ABAP_BOOL .
   class-methods DRILL_DOWN
     importing
       !IV_DATATYPE type CSEQUENCE .
@@ -535,7 +538,8 @@ METHOD is_in_editor.
 
   IF ( iv_is_sapui5 = abap_true OR iv_any = abap_true ) AND
      ( lv_tcode = 'ZAQO_VIEWER' OR lv_tcode = 'ZAQO_EDITOR'
-      OR sy-xform = 'ZFM_POST_ACTION' ).
+      OR sy-xform = 'ZFM_POST_ACTION'
+      OR is_ui5_mode( ) = abap_true ).
     rv_ok = abap_true.
     RETURN.
   ENDIF.
@@ -551,6 +555,24 @@ METHOD is_in_editor.
     ( lv_tcode = 'ZAQO_VIEWER_OLD' OR lv_tcode = 'ZAQO_EDITOR_OLD' OR lv_tcode = 'ZAQO' ).
     rv_ok = abap_true.
   ENDIF.
+ENDMETHOD.
+
+
+METHOD is_ui5_mode.
+  " No transaction code in a HTTP request
+  CHECK sy-tcode IS INITIAL AND sy-batch IS INITIAL.
+
+  " But the same is true for RFC & any other web application that just reads options.
+  " -> must be called from a class of $AQO_UI5
+  DATA lt_callstack TYPE abap_callstack.
+  CALL FUNCTION 'SYSTEM_CALLSTACK'
+    IMPORTING
+      callstack = lt_callstack.
+
+  LOOP AT lt_callstack TRANSPORTING NO FIELDS WHERE mainprogram CP 'ZCL_AQO_UI5*'.
+    rv_ok = abap_true.
+    RETURN.
+  ENDLOOP.
 ENDMETHOD.
 
 
