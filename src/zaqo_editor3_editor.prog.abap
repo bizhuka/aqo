@@ -652,6 +652,16 @@ CLASS lcl_editor IMPLEMENTATION.
       CHECK mv_is_dev <> abap_true.
     ENDIF.
 
+    " Fields without a dictionary type cannot be on the screen (older options: TYPE i, abap_bool ...)
+    DATA lv_no_ddic TYPE string.
+    LOOP AT mt_fld_value REFERENCE INTO ls_fld_value.
+      MOVE-CORRESPONDING ls_fld_value->* TO ls_sub_field.
+      lv_no_ddic = zcl_aqo_helper=>get_no_ddic_message( ls_sub_field ).
+      CHECK lv_no_ddic IS NOT INITIAL.
+      MESSAGE lv_no_ddic TYPE 'S' DISPLAY LIKE 'E'.
+      RETURN.
+    ENDLOOP.
+
     " Create structure for screen
     LOOP AT mt_fld_value REFERENCE INTO ls_fld_value.
       MOVE-CORRESPONDING ls_fld_value->* TO ls_sub_field.

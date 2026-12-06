@@ -181,6 +181,7 @@ ENDMETHOD.
 
 METHOD create.
   DATA lv_is_class TYPE abap_bool.
+  DATA lv_message  TYPE string.
   DO 1 TIMES.
     CHECK io_data IS BOUND.
 
@@ -196,16 +197,22 @@ METHOD create.
   ls_db_key-option_id  = iv_option_id.
 
   DATA ls_last_call TYPE abap_callstack_line.
+  DATA lv_use_cache TYPE abap_bool.
+  DATA lv_cached    TYPE abap_bool.
   lcl_helper=>create(
    EXPORTING
     iv_is_class   = lv_is_class
    IMPORTING
     eo_opt        = ro_opt
     es_last_call  = ls_last_call
+    ev_use_cache  = lv_use_cache
+    ev_cached     = lv_cached
    CHANGING
     cs_db_key     = ls_db_key ).
 
-  IF ro_opt->ms_db_item IS NOT INITIAL. " AND ms_db_item-fields IS NOT INITIAL.
+  IF lv_cached = abap_true.
+    " MS_DB_ITEM and MT_FIELD_VALUE come from the cache of the session
+  ELSEIF ro_opt->ms_db_item IS NOT INITIAL. " AND ms_db_item-fields IS NOT INITIAL.
     TRY.
         CALL TRANSFORMATION id
          SOURCE XML ro_opt->ms_db_item-fields
@@ -221,6 +228,27 @@ METHOD create.
 
   " Key is always valid
   MOVE-CORRESPONDING ls_db_key TO ro_opt->ms_db_item.
+
+  " DEV: the second declaration of the same option in one session is an error
+  IF lv_cached = abap_true.
+    lcl_helper=>check_one_decl( io_opt  = ro_opt
+                                ir_data = ir_data
+                                io_data = io_data ).
+  ENDIF.
+
+  " The same declaration in the same session: copy the values, no check and no JSON
+  IF lv_cached = abap_true AND lcl_helper=>cache_read_values( io_opt  = ro_opt
+                                                              ir_data = ir_data
+                                                              io_data = io_data ) = abap_true.
+    IF lcl_helper=>is_gui_available( ) = abap_true.
+      zcl_aqo_helper=>add_menu( ro_opt->ms_db_item ).
+    ENDIF.
+
+    IF ro_opt->ms_db_item-last_call <> ls_last_call.
+      ro_opt->update( ls_last_call  ).
+    ENDIF.
+    RETURN.
+  ENDIF.
 
 **********************************************************************
   " read current values and check them
@@ -238,7 +266,8 @@ METHOD create.
   CHECK ls_last_call-mainprogram <> zcl_aqo_helper=>mc_prog-editor.
 
   IF lt_declared_field IS INITIAL AND ro_opt->mt_change[] IS INITIAL.
-    IF zcl_aqo_helper=>is_in_editor( ) <> abap_true.
+    " No menu without SAP GUI (ADT, RFC, background)
+    IF zcl_aqo_helper=>is_in_editor( ) <> abap_true AND lcl_helper=>is_gui_available( ) = abap_true.
       zcl_aqo_helper=>add_menu( ro_opt->ms_db_item ).
     ENDIF.
 
@@ -246,7 +275,19 @@ METHOD create.
       ro_opt->update( ls_last_call  ).
     ENDIF.
 
+    IF lv_use_cache = abap_true.
+      lcl_helper=>cache_write( io_opt  = ro_opt
+                               ir_data = ir_data
+                               io_data = io_data ).
+    ENDIF.
     RETURN.
+  ENDIF.
+
+  " Created and changed only by a program run in the DEV client (SAP GUI, ADT, background), never by the web editor
+  IF zcl_aqo_helper=>is_ui5_mode( ) = abap_true.
+    MESSAGE s006(zaqo_message) WITH ls_db_key-package_id ls_db_key-option_id INTO lv_message.
+    CONCATENATE lv_message 'Options are created by a program run in the DEV client'(cpr) INTO lv_message SEPARATED BY space.
+    zcx_aqo_exception=>raise_sys_error( iv_message = lv_message ).
   ENDIF.
 
   " Or something like that SY-SYSID <> 'DEV'
@@ -256,10 +297,29 @@ METHOD create.
     zcx_aqo_exception=>raise_sys_error( ).
   ENDIF.
 
-  DATA lv_message TYPE string.
+  " A new field needs a dictionary type: the editor shows it on a selection screen (TYPE i -> INT4)
+  DATA lr_new_field   TYPE REF TO abap_attrname.
+  DATA lr_field_value TYPE REF TO zcl_aqo_helper=>ts_field_value.
+  LOOP AT lt_declared_field REFERENCE INTO lr_new_field.
+    READ TABLE ro_opt->mt_field_value REFERENCE INTO lr_field_value
+     WITH TABLE KEY name = lr_new_field->*.
+    CHECK sy-subrc = 0.
+
+    lv_message = zcl_aqo_helper=>get_no_ddic_message( lr_field_value->field_desc ).
+    CHECK lv_message IS NOT INITIAL.
+    zcx_aqo_exception=>raise_sys_error( iv_message = lv_message ).
+  ENDLOOP.
+
+  " Without SAP GUI (ADT, background) SAVE does not ask
   lv_message = ro_opt->save( is_db = ls_last_call ).
-  IF lv_message IS NOT INITIAL.
+  IF lv_message IS NOT INITIAL AND lcl_helper=>is_gui_available( ) = abap_true.
     MESSAGE lv_message TYPE 'S'.
+  ENDIF.
+
+  IF lv_use_cache = abap_true.
+    lcl_helper=>cache_write( io_opt  = ro_opt
+                             ir_data = ir_data
+                             io_data = io_data ).
   ENDIF.
 ENDMETHOD.
 
@@ -281,6 +341,7 @@ METHOD delete.
   FROM ztaqo_option
    WHERE package_id = ms_db_item-package_id
      AND option_id  = ms_db_item-option_id.
+  lcl_helper=>cache_delete( me ).
 
   " Show info
   DATA lv_text TYPE string.
@@ -388,7 +449,8 @@ METHOD save.
   " Own dialogs (iv_confirm = abap_true)
   DO 1 TIMES.
     CHECK zcl_aqo_helper=>is_in_editor( iv_is_sapui5 = abap_true ) <> abap_true
-      AND iv_confirm = abap_true.
+      AND iv_confirm = abap_true
+      AND lcl_helper=>is_gui_available( ) = abap_true. " ADT, background: no dialog
 
     CHECK _confirm_popup( ) <> abap_true.
 
@@ -413,6 +475,8 @@ METHOD save.
   " Save data
   MODIFY ztaqo_option FROM ms_db_item.
   COMMIT WORK AND WAIT.
+  lcl_helper=>cache_refresh( io_opt        = me
+                             iv_keep_value = abap_false ).
 
   " Add previous messages text
   IF zcl_aqo_helper=>is_in_editor( ) = abap_true AND lv_is_dev <> abap_true.
@@ -463,6 +527,8 @@ METHOD update.
 
   CHECK sy-subrc = 0.
   rv_ok = abap_true.
+  lcl_helper=>cache_refresh( io_opt        = me
+                             iv_keep_value = abap_true ).
 ENDMETHOD.
 
 
@@ -485,7 +551,7 @@ METHOD _add_change.
       <ls_change>-desc  = '- Deleted'(dld).
     WHEN abap_undefined.
       <ls_change>-icon  = icon_alarm.
-      <ls_change>-desc  = '# Declaradion is changed'(dch).
+      <ls_change>-desc  = '# Declaration is changed'(dch).
   ENDCASE.
 ENDMETHOD.
 
@@ -789,7 +855,7 @@ ENDMETHOD.
 
 
 METHOD _confirm_popup.
-  " Overrite message
+  " Overwrite message
   DATA lv_title TYPE text255.
   MESSAGE s019(zaqo_message) WITH ms_db_item-package_id ms_db_item-option_id INTO lv_title.
 
@@ -992,12 +1058,12 @@ ENDMETHOD.
 
 METHOD find_badi.
   DATA:
-    lv_package TYPE tadir-devclass,
     lv_error   TYPE string,
-    lr_filter  TYPE REF TO data,
+    ls_filter  TYPE lcl_helper=>ts_badi_filter,
     lo_struc   TYPE REF TO cl_abap_structdescr,
     lo_helper  TYPE REF TO lcl_helper.
   FIELD-SYMBOLS:
+    <ls_badi_filter>  LIKE LINE OF lcl_helper=>mt_badi_filter,
     <ls_filter>       TYPE any,
     <lt_filter_table> TYPE STANDARD TABLE,
     <ls_line>         TYPE any,
@@ -1006,26 +1072,40 @@ METHOD find_badi.
     <lt_field_vals>   TYPE STANDARD TABLE,
     <lv_active>       TYPE os_boolean.
 
-  lv_package = zcl_aqo_helper=>get_interface_package( iv_interface ).
-  IF lv_package IS INITIAL.
-    CONCATENATE 'Package is not found for'(pin) iv_interface INTO lv_error SEPARATED BY space.
-    zcx_aqo_exception=>raise_sys_error( iv_message = lv_error ).
+  " Package and filter only once per session
+  ls_filter-interface = iv_interface.
+  IF is_filter IS SUPPLIED.
+    ls_filter-struc ?= cl_abap_structdescr=>describe_by_data( is_filter ).
+    ls_filter-filter = ls_filter-struc->absolute_name.
   ENDIF.
 
-  IF is_filter IS NOT SUPPLIED.
-    lr_filter = _create_badi_filter(  ).
-  ELSE.
-    lr_filter = _create_badi_filter( is_filter ).
-    lo_struc ?= cl_abap_structdescr=>describe_by_data( is_filter ).
+  READ TABLE lcl_helper=>mt_badi_filter ASSIGNING <ls_badi_filter>
+   WITH TABLE KEY interface = ls_filter-interface
+                  filter    = ls_filter-filter.
+  IF sy-subrc <> 0.
+    ls_filter-package = zcl_aqo_helper=>get_interface_package( iv_interface ).
+    IF ls_filter-package IS INITIAL.
+      CONCATENATE 'Package is not found for'(pin) iv_interface INTO lv_error SEPARATED BY space.
+      zcx_aqo_exception=>raise_sys_error( iv_message = lv_error ).
+    ENDIF.
+
+    IF is_filter IS NOT SUPPLIED.
+      ls_filter-data = _create_badi_filter(  ).
+    ELSE.
+      ls_filter-data = _create_badi_filter( is_filter ).
+    ENDIF.
+    INSERT ls_filter INTO TABLE lcl_helper=>mt_badi_filter ASSIGNING <ls_badi_filter>.
   ENDIF.
-  ASSIGN lr_filter->* TO <ls_filter>.
+
+  lo_struc = <ls_badi_filter>-struc.
+  ASSIGN <ls_badi_filter>-data->* TO <ls_filter>.
   ASSIGN COMPONENT mc_badi-table OF STRUCTURE <ls_filter> TO <lt_filter_table>.
 
   " Read filter
   zcl_aqo_option=>create(
-    iv_package_id = lv_package
+    iv_package_id = <ls_badi_filter>-package
     iv_option_id  = iv_interface
-    ir_data       = lr_filter ).
+    ir_data       = <ls_badi_filter>-data ).
 
   CREATE OBJECT lo_helper.
   LOOP AT <lt_filter_table> ASSIGNING <ls_line>.
@@ -1068,7 +1148,7 @@ METHOD _create_badi_filter.
     <ls_component> LIKE LINE OF lo_struc->components,
     <lv_field>     TYPE any.
 
-  " Stucture RANGE of ...
+  " Structure RANGE of ...
   lo_struc ?= cl_abap_structdescr=>describe_by_data( ls_dummy ).
   LOOP AT lo_struc->components ASSIGNING <ls_component>.
     ASSIGN COMPONENT <ls_component>-name OF STRUCTURE ls_dummy TO <lv_field>.
@@ -1112,7 +1192,7 @@ METHOD _create_badi_filter.
       ls_component-type = lo_elem.
       APPEND ls_component TO lt_component_range.
 
-      " Create structure ofr Range OF ...
+      " Create structure of Range OF ...
       lo_line  = cl_abap_structdescr=>create( lt_component_range ).
 
       " Result type

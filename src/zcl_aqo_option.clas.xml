@@ -38,6 +38,12 @@
     </item>
     <item>
      <ID>I</ID>
+     <KEY>CPR</KEY>
+     <ENTRY>Options are created by a program run in the DEV client</ENTRY>
+     <LENGTH>60</LENGTH>
+    </item>
+    <item>
+     <ID>I</ID>
      <KEY>CRT</KEY>
      <ENTRY>New</ENTRY>
      <LENGTH>7</LENGTH>
@@ -57,8 +63,8 @@
     <item>
      <ID>I</ID>
      <KEY>DCH</KEY>
-     <ENTRY># Declaradion is changed</ENTRY>
-     <LENGTH>48</LENGTH>
+     <ENTRY># Declaration is changed</ENTRY>
+     <LENGTH>24</LENGTH>
     </item>
     <item>
      <ID>I</ID>

@@ -1330,7 +1330,7 @@
     <item>
      <ID>I</ID>
      <KEY>FLD</KEY>
-     <ENTRY>Filed</ENTRY>
+     <ENTRY>Field</ENTRY>
      <LENGTH>16</LENGTH>
     </item>
     <item>
@@ -1416,6 +1416,12 @@
      <KEY>KND</KEY>
      <ENTRY>Kind</ENTRY>
      <LENGTH>14</LENGTH>
+    </item>
+    <item>
+     <ID>I</ID>
+     <KEY>LGN</KEY>
+     <ENTRY>Login</ENTRY>
+     <LENGTH>10</LENGTH>
     </item>
     <item>
      <ID>I</ID>

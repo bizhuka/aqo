@@ -5,7 +5,9 @@
 CLASS lcl_helper IMPLEMENTATION.
   METHOD create.
     CREATE OBJECT eo_opt.
-    CLEAR es_last_call.
+    CLEAR: es_last_call,
+           ev_use_cache,
+           ev_cached.
 
     DATA lt_callstack TYPE abap_callstack.
     " Where-Used List
@@ -25,9 +27,165 @@ CLASS lcl_helper IMPLEMENTATION.
         iv_is_class = iv_is_class ).
     ENDIF.
 
+    " Only for programs: an editor (SAP GUI, web) always reads the database
+    IF es_last_call-mainprogram <> zcl_aqo_helper=>mc_prog-editor AND zcl_aqo_helper=>is_in_editor( ) <> abap_true.
+      ev_use_cache = abap_true.
+      ev_cached    = cache_read( is_db_key = cs_db_key
+                                 io_opt    = eo_opt ).
+      CHECK ev_cached <> abap_true.
+    ENDIF.
+
     " Load data
     zcl_aqo_helper=>get_by_key( EXPORTING is_db_key  = cs_db_key
                                 CHANGING  cs_db_item = eo_opt->ms_db_item ).
+  ENDMETHOD.
+
+  METHOD is_gui_available.
+    IF mv_gui = abap_undefined.
+      mv_gui = abap_false.
+      IF sy-batch <> abap_true.
+        CALL FUNCTION 'GUI_IS_AVAILABLE'
+          IMPORTING
+            return = mv_gui.
+      ENDIF.
+    ENDIF.
+    rv_ok = mv_gui.
+  ENDMETHOD.
+
+  METHOD cache_read.
+    FIELD-SYMBOLS <ls_cache> LIKE LINE OF mt_cache.
+    READ TABLE mt_cache ASSIGNING <ls_cache>
+     WITH TABLE KEY package_id = is_db_key-package_id
+                    option_id  = is_db_key-option_id.
+    CHECK sy-subrc = 0.
+
+    io_opt->ms_db_item     = <ls_cache>-db_item.
+    io_opt->mt_field_value = <ls_cache>-field_value.
+    rv_ok = abap_true.
+  ENDMETHOD.
+
+  METHOD cache_write.
+    DATA ls_cache LIKE LINE OF mt_cache.
+    ls_cache-package_id  = io_opt->ms_db_item-package_id.
+    ls_cache-option_id   = io_opt->ms_db_item-option_id.
+    ls_cache-db_item     = io_opt->ms_db_item.
+    ls_cache-field_value = io_opt->mt_field_value.
+
+    " Copy of the values of the declaration
+    ls_cache-decl = get_decl_name( ir_data = ir_data
+                                   io_data = io_data ).
+    DATA ls_field_value TYPE REF TO zcl_aqo_helper=>ts_field_value.
+    DATA lr_from        TYPE REF TO data.
+    DATA ls_value       LIKE LINE OF ls_cache-value.
+    FIELD-SYMBOLS <lv_from> TYPE any.
+    FIELD-SYMBOLS <lv_to>   TYPE any.
+    LOOP AT io_opt->mt_field_value REFERENCE INTO ls_field_value.
+      CHECK ls_cache-decl IS NOT INITIAL.
+      lr_from = io_opt->_get_abap_value( ir_data = ir_data
+                                         io_data = io_data
+                                         iv_name = ls_field_value->name ).
+      IF lr_from IS INITIAL.
+        CLEAR: ls_cache-decl,
+               ls_cache-value.
+        EXIT.
+      ENDIF.
+
+      ASSIGN lr_from->* TO <lv_from>.
+      ls_value-name = ls_field_value->name.
+      CREATE DATA ls_value-value LIKE <lv_from>.
+      ASSIGN ls_value-value->* TO <lv_to>.
+      <lv_to> = <lv_from>.
+      APPEND ls_value TO ls_cache-value.
+    ENDLOOP.
+
+    FIELD-SYMBOLS <ls_cache> LIKE LINE OF mt_cache.
+    READ TABLE mt_cache ASSIGNING <ls_cache>
+     WITH TABLE KEY package_id = ls_cache-package_id
+                    option_id  = ls_cache-option_id.
+    IF sy-subrc = 0.
+      IF iv_keep_value = abap_true.
+        ls_cache-decl  = <ls_cache>-decl.
+        ls_cache-value = <ls_cache>-value.
+      ENDIF.
+      MODIFY TABLE mt_cache FROM ls_cache.
+      RETURN.
+    ENDIF.
+
+    INSERT ls_cache INTO TABLE mt_cache.
+  ENDMETHOD.
+
+  METHOD cache_refresh.
+    READ TABLE mt_cache TRANSPORTING NO FIELDS
+     WITH TABLE KEY package_id = io_opt->ms_db_item-package_id
+                    option_id  = io_opt->ms_db_item-option_id.
+    CHECK sy-subrc = 0.
+    cache_write( io_opt        = io_opt
+                 iv_keep_value = iv_keep_value ).
+  ENDMETHOD.
+
+  METHOD cache_read_values.
+    FIELD-SYMBOLS <ls_cache> LIKE LINE OF mt_cache.
+    READ TABLE mt_cache ASSIGNING <ls_cache>
+     WITH TABLE KEY package_id = io_opt->ms_db_item-package_id
+                    option_id  = io_opt->ms_db_item-option_id.
+    CHECK sy-subrc = 0 AND <ls_cache>-decl IS NOT INITIAL.
+    CHECK <ls_cache>-decl = get_decl_name( ir_data = ir_data
+                                           io_data = io_data ).
+
+    DATA ls_value TYPE REF TO ts_value.
+    DATA lr_to    TYPE REF TO data.
+    FIELD-SYMBOLS <lv_from> TYPE any.
+    FIELD-SYMBOLS <lv_to>   TYPE any.
+    LOOP AT <ls_cache>-value REFERENCE INTO ls_value.
+      lr_to = io_opt->_get_abap_value( ir_data = ir_data
+                                       io_data = io_data
+                                       iv_name = ls_value->name ).
+      IF lr_to IS INITIAL.
+        RETURN.
+      ENDIF.
+
+      ASSIGN: lr_to->*           TO <lv_to>,
+              ls_value->value->* TO <lv_from>.
+      <lv_to> = <lv_from>.
+    ENDLOOP.
+    rv_ok = abap_true.
+  ENDMETHOD.
+
+  METHOD get_decl_name.
+    DATA lo_type TYPE REF TO cl_abap_typedescr.
+    IF io_data IS BOUND.
+      lo_type = cl_abap_typedescr=>describe_by_object_ref( io_data ).
+    ELSEIF ir_data IS BOUND.
+      lo_type = cl_abap_typedescr=>describe_by_data_ref( ir_data ).
+    ELSE.
+      RETURN.
+    ENDIF.
+    rv_name = lo_type->absolute_name.
+  ENDMETHOD.
+
+  METHOD check_one_decl.
+    FIELD-SYMBOLS <ls_cache> LIKE LINE OF mt_cache.
+    READ TABLE mt_cache ASSIGNING <ls_cache>
+     WITH TABLE KEY package_id = io_opt->ms_db_item-package_id
+                    option_id  = io_opt->ms_db_item-option_id.
+    CHECK sy-subrc = 0 AND <ls_cache>-decl IS NOT INITIAL AND <ls_cache>-decl NP '\TYPE=%_*'.
+
+    DATA lv_decl TYPE string.
+    lv_decl = get_decl_name( ir_data = ir_data
+                             io_data = io_data ).
+    CHECK lv_decl IS NOT INITIAL AND lv_decl NP '\TYPE=%_*' AND lv_decl <> <ls_cache>-decl.
+    CHECK zcl_aqo_helper=>is_dev_mandt( ) = abap_true.
+
+    DATA lv_message TYPE string.
+    CONCATENATE 'Option'(od1) io_opt->ms_db_item-package_id '-' io_opt->ms_db_item-option_id
+                'is declared twice in one session:'(od2) <ls_cache>-decl 'and'(od3) lv_decl
+           INTO lv_message SEPARATED BY space.
+    zcx_aqo_exception=>raise_sys_error( iv_message = lv_message ).
+  ENDMETHOD.
+
+  METHOD cache_delete.
+    DELETE TABLE mt_cache WITH TABLE KEY package_id = io_opt->ms_db_item-package_id
+                                         option_id  = io_opt->ms_db_item-option_id.
   ENDMETHOD.
 
   METHOD get_default_package.

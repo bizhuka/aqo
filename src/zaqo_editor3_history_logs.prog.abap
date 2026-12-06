@@ -71,6 +71,7 @@ CLASS lcl_history_logs IMPLEMENTATION.
     DATA lt_field_desc    TYPE zcl_eui_type=>tt_field_desc.
     DATA ls_field_desc    LIKE LINE OF lt_field_desc.
     DATA ls_field_desc_ui LIKE LINE OF lt_field_desc.
+    DATA lv_name_txt      TYPE ad_namtext.
     TRY.
                                                             " 1-st
         ls_field_desc = zcl_eui_type=>get_field_desc(
@@ -82,6 +83,12 @@ CLASS lcl_history_logs IMPLEMENTATION.
         ls_field_desc = zcl_eui_type=>get_field_desc(
            iv_data       = ls_history_value-login
            iv_field_name = 'LOGIN' ).
+        INSERT ls_field_desc INTO TABLE lt_field_desc.
+
+        " Full name of the user (the login alone says little)
+        ls_field_desc = zcl_eui_type=>get_field_desc(
+           iv_data       = lv_name_txt
+           iv_field_name = 'NAME_TXT' ).
         INSERT ls_field_desc INTO TABLE lt_field_desc.
 
                                                             " 3-rd
@@ -119,11 +126,36 @@ CLASS lcl_history_logs IMPLEMENTATION.
     CREATE DATA mr_table LIKE STANDARD TABLE OF <ls_item>.
     ASSIGN mr_table->* TO <lt_hist_table>.
 
+    " Full names of the users (read once per login)
+    TYPES: BEGIN OF ts_user_name,
+             bname      TYPE xubname,
+             name_textc TYPE ad_namtext,
+           END OF ts_user_name.
+    DATA lt_user_name TYPE HASHED TABLE OF ts_user_name WITH UNIQUE KEY bname.
+    DATA ls_user_name TYPE ts_user_name.
+    FIELD-SYMBOLS <lv_name_txt> TYPE any.
+
     " Fill table
     DATA lr_history_value TYPE REF TO zcl_aqo_helper=>ts_history_value.
     LOOP AT mr_fld_copy->value REFERENCE INTO lr_history_value.
       CLEAR <ls_item>.
       MOVE-CORRESPONDING lr_history_value->* TO <ls_item>.
+
+      READ TABLE lt_user_name INTO ls_user_name WITH TABLE KEY bname = lr_history_value->login.
+      IF sy-subrc <> 0.
+        CLEAR ls_user_name.
+        ls_user_name-bname = lr_history_value->login.
+        " The login could be deleted afterwards -> empty name (USER_ADDR is not filled in S/4)
+        SELECT SINGLE p~name_text INTO ls_user_name-name_textc
+        FROM usr21 AS u INNER JOIN adrp AS p ON p~persnumber = u~persnumber
+        WHERE u~bname  = ls_user_name-bname
+          AND p~nation = space.                           "#EC WARNOK
+        INSERT ls_user_name INTO TABLE lt_user_name.
+      ENDIF.
+      ASSIGN COMPONENT 'NAME_TXT' OF STRUCTURE <ls_item> TO <lv_name_txt>.
+      IF sy-subrc = 0.
+        <lv_name_txt> = ls_user_name-name_textc.
+      ENDIF.
 
       " From json
       FIELD-SYMBOLS <lv_value> TYPE any.
@@ -154,11 +186,19 @@ CLASS lcl_history_logs IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD _get_status.
-    CONCATENATE 'Filed'(fld) mr_fld_copy->label INTO rs_status-title SEPARATED BY space.
+    CONCATENATE 'Field'(fld) mr_fld_copy->label INTO rs_status-title SEPARATED BY space.
   ENDMETHOD.
 
   METHOD _get_catalog.
     DATA ls_fieldcat TYPE REF TO lvc_s_fcat.
+    APPEND INITIAL LINE TO rt_catalog REFERENCE INTO ls_fieldcat.
+    ls_fieldcat->fieldname = 'LOGIN'.
+    ls_fieldcat->coltext   = 'Login'(lgn).
+
+    APPEND INITIAL LINE TO rt_catalog REFERENCE INTO ls_fieldcat.
+    ls_fieldcat->fieldname = 'NAME_TXT'.
+    ls_fieldcat->outputlen = 25.
+
     APPEND INITIAL LINE TO rt_catalog REFERENCE INTO ls_fieldcat.
     ls_fieldcat->fieldname = '_VALUE_UI'.
     ls_fieldcat->hotspot   = abap_true.

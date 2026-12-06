@@ -75,6 +75,14 @@ public section.
         hide TYPE zdaqo_menu_mode VALUE 2,
       END OF mc_menu_mode .
 
+  "! Simple fields and ranges are shown on a selection screen (Edit data, View all / Edit all):
+  "! they need a dictionary type. Built-in types (I, D, T, P, F, C LENGTH n, ABAP_BOOL ...) have none
+  "! @parameter rv_message | Empty if the type is OK
+  class-methods GET_NO_DDIC_MESSAGE
+    importing
+      !IS_FIELD_DESC type ZCL_EUI_TYPE=>TS_FIELD_DESC
+    returning
+      value(RV_MESSAGE) type STRING .
   class-methods IS_DEV_MANDT
     returning
       value(RV_EDITABLE) type ABAP_BOOL .
@@ -189,14 +197,11 @@ CLASS ZCL_AQO_HELPER IMPLEMENTATION.
 METHOD add_menu.
   CHECK is_db_opt-menu_mode <> mc_menu_mode-hide.
 
-  " 1 time only
+  " 1 button per option: a repeated CREATE in the same session (from the cache) adds nothing
   READ TABLE mt_menu_sh TRANSPORTING NO FIELDS
    WITH KEY package_id = is_db_opt-package_id
             option_id  = is_db_opt-option_id.
-  IF sy-subrc = 0.
-    MESSAGE s041(zaqo_message) WITH is_db_opt-package_id is_db_opt-option_id DISPLAY LIKE 'E'.
-    zcx_aqo_exception=>raise_sys_error( ).
-  ENDIF.
+  CHECK sy-subrc <> 0.
 
   DATA ls_menu_sh LIKE LINE OF mt_menu_sh.
   MOVE-CORRESPONDING is_db_opt TO ls_menu_sh.
@@ -498,6 +503,40 @@ METHOD get_usage.
   LOOP AT rt_usage REFERENCE INTO ls_usage.
     ls_usage->index = sy-tabix.
   ENDLOOP.
+ENDMETHOD.
+
+
+METHOD get_no_ddic_message.
+  CHECK is_field_desc-rollname IS INITIAL.
+
+  " Tables and strings are not on the screen (a button instead)
+  CASE is_field_desc-ui_type.
+    WHEN zcl_eui_type=>mc_ui_type-table OR zcl_eui_type=>mc_ui_type-string
+      OR zcl_eui_type=>mc_ui_type-struct OR zcl_eui_type=>mc_ui_type-object.
+      RETURN.
+  ENDCASE.
+
+  " A data element of the same built-in type
+  DATA lv_example TYPE string.
+  CASE is_field_desc-sys_type.
+    WHEN cl_abap_typedescr=>typekind_int.
+      lv_example = `INT4 instead of I`.
+    WHEN cl_abap_typedescr=>typekind_date.
+      lv_example = `DATS instead of D`.
+    WHEN cl_abap_typedescr=>typekind_time.
+      lv_example = `TIMS instead of T`.
+    WHEN cl_abap_typedescr=>typekind_float.
+      lv_example = `FLTP instead of F`.
+    WHEN cl_abap_typedescr=>typekind_char.
+      IF is_field_desc-length = cl_abap_char_utilities=>charsize. " in bytes
+        lv_example = `XSDBOOLEAN instead of ABAP_BOOL`.
+      ENDIF.
+  ENDCASE.
+
+  CONCATENATE 'Field'(fld) is_field_desc-name 'has no dictionary type, use a data element'(ndd)
+         INTO rv_message SEPARATED BY space.
+  CHECK lv_example IS NOT INITIAL.
+  CONCATENATE rv_message ` (` 'for example'(fex) ` ` lv_example `)` INTO rv_message.
 ENDMETHOD.
 
 
