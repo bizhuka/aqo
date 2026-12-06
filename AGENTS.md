@@ -106,9 +106,9 @@ it uses `cl_gui_cfw=>set_new_ok_code`, so do NOT call it from inside a popup; se
 
 ## 5. Features implemented in branch `claude/blissful-euler-i8a9gr` (commit 45ac5b5)
 
-Status (2026-11-29): **active on R1S-200** (packages `$AQO`/`$EUI`, no TR). 45ac5b5 was already active there;
-c4a9ecb (cell diff) was deployed via ABAP FS and activated, text symbol D06 added in EN only (RU missing on R1S).
-A temporary ABAP Unit test of `lcl_diff=>compare_values` (table/range/memo/scalar) passed on R1S, then was removed.
+Status (2026-11-29): **active in the DEV system** (packages `$AQO`/`$EUI`, no TR). 45ac5b5 was already active there;
+c4a9ecb (cell diff) was deployed via ABAP FS and activated, text symbol D06 added in EN only (RU missing in DEV).
+A temporary ABAP Unit test of `lcl_diff=>compare_values` (table/range/memo/scalar) passed in DEV, then was removed.
 GUI behaviour (popups, colours, filter) NOT yet tested by the user.
 
 ### 5.1 Generic diff (cell level) — `zaqo_editor3_diff.prog.abap`
@@ -174,7 +174,7 @@ GUI behaviour (popups, colours, filter) NOT yet tested by the user.
   (user must Save). Disabled when editor is read-only.
 * Test locally with destination `NONE` (all fields must be "Equal"; change something unsaved → "Values differ").
 
-### 5.3a Changes of 2026-11-29 (active on R1S-200, not committed yet at time of writing)
+### 5.3a Changes of 2026-11-29 (active in DEV, not committed yet at time of writing)
 * `lcl_tab->_on_toolbar` rebuilds the toolbar also when `e_interactive = 'X'` (before: `set_toolbar_interactive( )`
   emptied the toolbar). New `lcl_tab->_add_toggle_button` ('Text: ON/OFF', icon filter/filter_undo) used by
   diff viewer and sys compare.
@@ -192,11 +192,10 @@ GUI behaviour (popups, colours, filter) NOT yet tested by the user.
   (remote value of this field <-> current value). Include `sys_compare` moved before `history_logs`.
   `lcl_sys_compare` split: `_read_remote` (RFC popup + call), `_get_last_history`, `_show_diff`.
 * `ZFM_AQO_READ_OPTION`: `VIEW_AUTHORITY_CHECK` commented out (only S_RFC needed).
-* Text symbols D07-D09, H10, TG1, TG2 (EN+RU in XML; on R1S only EN).
-* Real test data: R1S option `ZPY_047` / `REPORT`, field `T_F200_OPT` (sorted table key TRAN_KIND+FLD,
-  nested range LGART, 5 versions).
+* Text symbols D07-D09, H10, TG1, TG2 (EN+RU in XML; in DEV only EN).
+* Test data: an option with a sorted table field (key of 2 columns, nested range, 5 versions).
 
-### 5.3b Changes of 2026-11-30 (after first GUI test; active on R1S-200, not committed)
+### 5.3b Changes of 2026-11-30 (after first GUI test; active in DEV, not committed)
 * "Only differences" hides equal key columns too (`is_key` removed).
 * Grid title (LVC_TITLE = 70 chars, was truncated) = `<what>: <old> <-> <new>`; `<what>` = field name
   (`show( )` passes `is_field_desc-name`), drill down appends ` / #row / column`; too long -> last part only.
@@ -216,7 +215,7 @@ GUI behaviour (popups, colours, filter) NOT yet tested by the user.
 * Row matching, 2 passes: LCS on whole row text, then inside each delete/insert block LCS on key text
   (`ts_column-is_key` = user defined table key, else all non-deep columns; skipped if key = all columns).
   Same key -> changed row; leftovers paired side by side (`_pair_lines`). `_get_lcs_ops` has separate
-  old/new ranges. Real case: STRUCT_OPT-ALT_LAND_TEXT R1D vs R1S (EMAILS differ in most rows) was fully
+  old/new ranges. Real case: a table of texts compared between two systems (e-mails differ in most rows) was fully
   shifted before; now 90 inserted at top, AD<->AD ... (210 changed, 19 inserted).
 * History: Compare needs exactly 2 versions (H02/H04 changed; H05 unused).
 * System compare list: values differ = yellow (C300, led yellow); declaration-only difference = no color
@@ -230,7 +229,7 @@ GUI behaviour (popups, colours, filter) NOT yet tested by the user.
 1. Icons `ICON_COMPARE`, `ICON_SYSTEM_UNDO` exist on the release (else replace).
 2. `cntb_btype_check` + `checked` toggle button renders; `set_toolbar_interactive( )` refreshes it.
 3. `zcl_eui_screen=>edit_in_popup` works with `RFCDES-RFCDEST` (F4 for destination).
-4. Diff popup: R1S eui HAS `ZCL_EUI_ALV_STYLE` + event `CHANGE_STYLES` (raised in `on_before_send`) and RTTC
+4. Diff popup: the installed eui HAS `ZCL_EUI_ALV_STYLE` + event `CHANGE_STYLES` (raised in `on_before_send`) and RTTC
    accepts `_STATUS` etc. (unit test). Still open (GUI): highlighted cells correct after "Only differences" filter.
    Evidence: `LVC_S_DATA-ROW_POS` = output line, `ROW_ID` = outtab index (eui `_merge` reads data table INDEX row_id).
    Cosmetic: value columns have no `no_zero` -> empty side of inserted/deleted row shows `0` for numbers.
@@ -255,7 +254,7 @@ rough where-used. Possible improvement offered to the user (not done): support `
 * Modernization: OData/RAP + Fiori, ABAP Cloud study, REST read endpoint.
 
 ## 8. Tooling notes
-* User's real system: ABAP FS (VS Code) connection `r1s-200`, skill `C:\Users\modek\.agents\skills\abap-fs`
+* User's real system: an ABAP FS (VS Code) connection and its skill
   on the user's Windows PC. Only reachable from a session running on that PC (Claude Desktop / local
   Claude Code / `claude remote-control` in that folder) — a cloud session cannot use it.
 * eui source for reference (read only): `git clone --depth 1 https://github.com/bizhuka/eui`.
